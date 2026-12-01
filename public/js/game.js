@@ -1,9 +1,5 @@
 'use strict';
 
-/* ═══════════════════════════════════════════════════════════════
-   GAME OBJECT
-   Phụ thuộc: CE (chess-engine.js), AIWorker (ai-worker.js), App, Sock
-   ═══════════════════════════════════════════════════════════════ */
 const Game = {
   state: null,
   myColor: null,
@@ -14,10 +10,8 @@ const Game = {
   timerInterval: null,
   lastTickAt: null,
   pendingPromo: null,
-  drawOfferedBy: null,
   practice: { active: false, difficulty: 2, thinking: false },
 
-  // ═══ START (online) ═══
   start(roomId, myColor) {
     this.roomId = roomId;
     this.myColor = myColor;
@@ -27,26 +21,20 @@ const Game = {
     this.lastMove = null;
     this.state = null;
     App.switchView('play');
-    document.getElementById('gameArena').innerHTML =
-      '<div class="empty-state"><div class="spinner" style="margin:0 auto"></div><div class="text-muted" style="margin-top:12px">Đang tải ván đấu...</div></div>';
+    document.getElementById('gameArena').innerHTML = '<div class="empty-state"><div class="spinner" style="margin:0 auto"></div><div class="text-muted" style="margin-top:12px">Đang tải...</div></div>';
     Sock.send('getRoomState', { roomId });
     if (typeof Vip !== 'undefined' && Vip.active) Vip.show();
   },
 
   setupFromState(state) {
     this.state = {
-      board: state.board,
-      turn: state.turn,
+      board: state.board, turn: state.turn,
       castleW: state.castleW || { kside: true, qside: true },
       castleB: state.castleB || { kside: true, qside: true },
       enPassant: state.enPassant || null,
-      timeControl: state.timeControl,
-      timeLeft: { ...state.timeLeft },
-      white: state.white,
-      black: state.black,
-      gameOver: state.gameOver,
-      result: state.result,
-      reason: state.reason
+      timeControl: state.timeControl, timeLeft: { ...state.timeLeft },
+      white: state.white, black: state.black,
+      gameOver: state.gameOver, result: state.result, reason: state.reason
     };
     this.lastTickAt = Date.now();
     this.render();
@@ -54,7 +42,6 @@ const Game = {
     if (state.gameOver) this.showGameEnd(state.result, state.reason, null);
   },
 
-  // ═══ RENDER ═══
   render() {
     const s = this.state;
     const my = this.myColor;
@@ -73,21 +60,15 @@ const Game = {
       </div>
       <div class="player-panel" id="ppTop">
         <div class="avatar">${my === 'w' ? '♚' : '♔'}</div>
-        <div>
-          <div class="player-panel-name">${App.esc(oppName)}</div>
-          <div class="player-panel-info">${my === 'w' ? 'Đen' : 'Trắng'}</div>
-        </div>
+        <div><div class="player-panel-name">${App.esc(oppName)}</div>
+        <div class="player-panel-info">${my === 'w' ? 'Đen' : 'Trắng'}</div></div>
         <div class="player-panel-timer" id="timerTop">--:--</div>
       </div>
-      <div class="board-wrap">
-        <div class="chess-board" id="chessBoard"></div>
-      </div>
+      <div class="board-wrap"><div class="chess-board" id="chessBoard"></div></div>
       <div class="player-panel" id="ppBottom">
         <div class="avatar">${my === 'w' ? '♔' : '♚'}</div>
-        <div>
-          <div class="player-panel-name">${App.esc(myName)}</div>
-          <div class="player-panel-info">${my === 'w' ? 'Trắng' : 'Đen'} (bạn)</div>
-        </div>
+        <div><div class="player-panel-name">${App.esc(myName)}</div>
+        <div class="player-panel-info">${my === 'w' ? 'Trắng' : 'Đen'} (bạn)</div></div>
         <div class="player-panel-timer" id="timerBottom">--:--</div>
       </div>
       <div class="game-status" id="gameStatus">Đang chờ...</div>
@@ -108,7 +89,6 @@ const Game = {
     const board = this.state.board;
     const flip = this.myColor === 'b';
     const frag = document.createDocumentFragment();
-
     const validSet = new Set(this.validMoves.map(m => m.tr * 8 + m.tc));
 
     let checkR = -1, checkC = -1;
@@ -123,20 +103,14 @@ const Game = {
         const c = flip ? 7 - _c : _c;
         const isLight = (r + c) % 2 === 0;
         const piece = board[r][c];
-
         const div = document.createElement('div');
         let cls = 'sq ' + (isLight ? 'light' : 'dark');
-
         if (this.lastMove) {
-          if ((this.lastMove.from.r === r && this.lastMove.from.c === c) ||
-              (this.lastMove.to.r === r && this.lastMove.to.c === c)) {
-            cls += ' last-move';
-          }
+          if ((this.lastMove.from.r === r && this.lastMove.from.c === c) || (this.lastMove.to.r === r && this.lastMove.to.c === c)) cls += ' last-move';
         }
         if (this.selected && this.selected.r === r && this.selected.c === c) cls += ' selected';
         if (validSet.has(r * 8 + c)) cls += piece ? ' capture' : ' valid';
         if (r === checkR && c === checkC) cls += ' check';
-
         div.className = cls;
 
         if (piece) {
@@ -148,7 +122,6 @@ const Game = {
           span.textContent = sym;
           div.appendChild(span);
         }
-
         if (_r === 7) {
           const lbl = document.createElement('span');
           lbl.className = 'coord file';
@@ -161,7 +134,6 @@ const Game = {
           lbl.textContent = 8 - r;
           div.appendChild(lbl);
         }
-
         div.addEventListener('click', () => this.onSquareClick(r, c));
         frag.appendChild(div);
       }
@@ -174,7 +146,6 @@ const Game = {
     if (!this.state || this.state.gameOver) return;
     if (this.state.turn !== this.myColor) return;
     if (this.practice && this.practice.active && this.practice.thinking) return;
-
     const board = this.state.board;
     const sq = board[r][c];
 
@@ -201,7 +172,6 @@ const Game = {
       this.renderBoard();
       return;
     }
-
     if (sq && CE.colorOf(sq) === this.myColor) {
       this.selected = { r, c };
       this.validMoves = this.getLegalFrom(r, c);
@@ -210,13 +180,7 @@ const Game = {
   },
 
   getLegalFrom(r, c) {
-    const legal = CE.getLegalMoves(
-      this.state.board,
-      this.myColor,
-      this.state.enPassant,
-      this.state.castleW,
-      this.state.castleB
-    );
+    const legal = CE.getLegalMoves(this.state.board, this.myColor, this.state.enPassant, this.state.castleW, this.state.castleB);
     return legal.filter(m => m.fr === r && m.fc === c);
   },
 
@@ -225,12 +189,7 @@ const Game = {
       this.applyPracticeMove(fr, fc, tr, tc, promo);
       return;
     }
-    Sock.send('move', {
-      roomId: this.roomId,
-      from: { r: fr, c: fc },
-      to: { r: tr, c: tc },
-      promo
-    });
+    Sock.send('move', { roomId: this.roomId, from: { r: fr, c: fc }, to: { r: tr, c: tc }, promo });
     this.selected = null;
     this.validMoves = [];
   },
@@ -239,17 +198,10 @@ const Game = {
     const color = this.myColor;
     const syms = color === 'w' ? CE.WPIECES : CE.BPIECES;
     const choices = color === 'w' ? ['Q', 'R', 'B', 'N'] : ['q', 'r', 'b', 'n'];
-    const html = `
-      <div class="modal">
-        <div class="modal-title">🎉 Phong cấp Tốt</div>
-        <div style="display:flex;gap:12px;justify-content:center;margin-top:16px">
-          ${choices.map(p => `
-            <button class="btn btn-secondary" style="font-size:40px;padding:12px 20px;line-height:1"
-              onclick="Game.choosePromo('${p}')">${syms[p.toLowerCase()]}</button>
-          `).join('')}
-        </div>
-      </div>`;
-    App.openModal(html);
+    App.openModal(`<div class="modal"><div class="modal-title">🎉 Phong cấp</div>
+      <div style="display:flex;gap:12px;justify-content:center;margin-top:16px">
+      ${choices.map(p => `<button class="btn btn-secondary" style="font-size:40px;padding:12px 20px;line-height:1" onclick="Game.choosePromo('${p}')">${syms[p.toLowerCase()]}</button>`).join('')}
+      </div></div>`);
   },
 
   choosePromo(p) {
@@ -264,42 +216,28 @@ const Game = {
     const board = this.state.board;
     const fromPiece = board[data.from.r][data.from.c];
     const color = CE.colorOf(fromPiece);
-
-    const mv = {
-      fr: data.from.r, fc: data.from.c,
-      tr: data.to.r, tc: data.to.c
-    };
-
+    const mv = { fr: data.from.r, fc: data.from.c, tr: data.to.r, tc: data.to.c };
     if (fromPiece && fromPiece.toLowerCase() === 'k' && Math.abs(data.to.c - data.from.c) === 2) {
       mv.castle = (color === 'w' ? (data.to.c > data.from.c ? 'K' : 'Q') : (data.to.c > data.from.c ? 'k' : 'q'));
     }
-    if (fromPiece && fromPiece.toLowerCase() === 'p' && data.from.c !== data.to.c && !board[data.to.r][data.to.c]) {
-      mv.enp = true;
-    }
-
+    if (fromPiece && fromPiece.toLowerCase() === 'p' && data.from.c !== data.to.c && !board[data.to.r][data.to.c]) mv.enp = true;
     CE.applyMoveBoard(board, mv, data.promo || 'Q');
-
     if (mv.fr === 7 && mv.fc === 4) this.state.castleW = { kside: false, qside: false };
     if (mv.fr === 7 && mv.fc === 7) this.state.castleW = { ...this.state.castleW, kside: false };
     if (mv.fr === 7 && mv.fc === 0) this.state.castleW = { ...this.state.castleW, qside: false };
     if (mv.fr === 0 && mv.fc === 4) this.state.castleB = { kside: false, qside: false };
     if (mv.fr === 0 && mv.fc === 7) this.state.castleB = { ...this.state.castleB, kside: false };
     if (mv.fr === 0 && mv.fc === 0) this.state.castleB = { ...this.state.castleB, qside: false };
-
     const newPiece = board[mv.tr][mv.tc];
     if (newPiece && newPiece.toLowerCase() === 'p' && Math.abs(mv.tr - mv.fr) === 2) {
       this.state.enPassant = { r: (mv.fr + mv.tr) / 2, c: mv.tc };
-    } else {
-      this.state.enPassant = null;
-    }
-
+    } else this.state.enPassant = null;
     this.lastMove = { from: data.from, to: data.to };
     this.state.turn = data.turn;
     if (data.timeLeft) this.state.timeLeft = { ...data.timeLeft };
     this.lastTickAt = Date.now();
     this.selected = null;
     this.validMoves = [];
-
     this.renderBoard();
     this.updateStatus();
     this.updateActivePanel();
@@ -317,13 +255,9 @@ const Game = {
     }
     const inCheck = CE.isInCheck(this.state.board, this.state.turn);
     if (this.state.turn === this.myColor) {
-      el.innerHTML = inCheck
-        ? '<span style="color:var(--red)">⚠️ Bạn đang bị chiếu! Phải cứu vua</span>'
-        : '<span style="color:var(--gold)">👉 Lượt của bạn</span>';
+      el.innerHTML = inCheck ? '<span style="color:var(--red)">⚠️ Bạn đang bị chiếu!</span>' : '<span style="color:var(--gold)">👉 Lượt của bạn</span>';
     } else {
-      el.innerHTML = inCheck
-        ? '<span style="color:var(--red)">Đối thủ đang bị chiếu</span>'
-        : '⏳ Đang chờ đối thủ...';
+      el.innerHTML = inCheck ? '<span style="color:var(--red)">Đối thủ đang bị chiếu</span>' : '⏳ Đang chờ...';
     }
   },
 
@@ -337,14 +271,8 @@ const Game = {
     top.classList.toggle('active', !myTurn);
   },
 
-  startTimer() {
-    this.stopTimer();
-    this.timerInterval = setInterval(() => this.tickTimer(), 250);
-  },
-  stopTimer() {
-    if (this.timerInterval) clearInterval(this.timerInterval);
-    this.timerInterval = null;
-  },
+  startTimer() { this.stopTimer(); this.timerInterval = setInterval(() => this.tickTimer(), 250); },
+  stopTimer() { if (this.timerInterval) clearInterval(this.timerInterval); this.timerInterval = null; },
   tickTimer() {
     if (!this.state || this.state.gameOver) { this.stopTimer(); return; }
     if (!this.state.timeControl) {
@@ -366,21 +294,13 @@ const Game = {
     const oppRem = active === this.myColor ? remInactive : remActive;
     const tTop = document.getElementById('timerTop');
     const tBot = document.getElementById('timerBottom');
-    if (tBot) {
-      tBot.textContent = this.fmt(myRem);
-      tBot.classList.toggle('low', myRem < 30000);
-    }
-    if (tTop) {
-      tTop.textContent = this.fmt(oppRem);
-      tTop.classList.toggle('low', oppRem < 30000);
-    }
+    if (tBot) { tBot.textContent = this.fmt(myRem); tBot.classList.toggle('low', myRem < 30000); }
+    if (tTop) { tTop.textContent = this.fmt(oppRem); tTop.classList.toggle('low', oppRem < 30000); }
   },
   fmt(ms) {
     if (ms === null || ms === undefined) return '∞';
     const s = Math.ceil(ms / 1000);
-    const m = Math.floor(s / 60);
-    const sec = s % 60;
-    return m + ':' + String(sec).padStart(2, '0');
+    return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
   },
 
   confirmResign() {
@@ -394,40 +314,31 @@ const Game = {
       });
       return;
     }
-    App.confirmModal('🏳 Đầu hàng?', 'Bạn sẽ thua ván này và mất ELO.', () => {
-      Sock.send('resign', { roomId: this.roomId });
-    });
+    App.confirmModal('🏳 Đầu hàng?', 'Bạn sẽ thua ván này và mất ELO.', () => Sock.send('resign', { roomId: this.roomId }));
   },
 
   offerDraw() {
     if (!this.state || this.state.gameOver) return;
-    if (this.practice && this.practice.active) {
-      App.toast('AI không biết cầu hòa 😄', 'info');
-      return;
-    }
+    if (this.practice && this.practice.active) { App.toast('AI không biết cầu hòa 😄', 'info'); return; }
     Sock.send('offerDraw', { roomId: this.roomId });
     App.toast('Đã gửi lời cầu hòa', 'info');
   },
 
   handleDrawOffered(data) {
-    this.drawOfferedBy = data.from;
-    App.confirmModal('🤝 Đối thủ cầu hòa',
-      `${data.from} muốn hòa ván này. Đồng ý?`,
+    App.confirmModal('🤝 Đối thủ cầu hòa', `${data.from} muốn hòa. Đồng ý?`,
       () => Sock.send('acceptDraw', { roomId: this.roomId }),
       () => Sock.send('declineDraw', { roomId: this.roomId }),
-      'Đồng ý hòa', 'Từ chối');
+      'Đồng ý', 'Từ chối');
   },
 
-  handleDrawDeclined() {
-    App.toast('Đối thủ từ chối hòa', 'info');
-  },
+  handleDrawDeclined() { App.toast('Đối thủ từ chối hòa', 'info'); },
 
   leave() {
     if (this.practice && this.practice.active) {
       App.confirmModal('🚪 Thoát practice?', 'Ván đấu sẽ bị hủy.', () => this.leavePractice());
       return;
     }
-    App.confirmModal('🚪 Rời ván?', 'Bạn sẽ bị xử thua nếu đang trong ván đấu.', () => {
+    App.confirmModal('🚪 Rời ván?', 'Bạn sẽ bị xử thua.', () => {
       Sock.send('resign', { roomId: this.roomId });
       this.cleanup();
       App.switchView('home');
@@ -446,17 +357,14 @@ const Game = {
     this.lastMove = null;
     const arena = document.getElementById('gameArena');
     if (arena) {
-      arena.innerHTML = `
-        <div class="empty-state">
-          <div class="empty-state-icon">♟</div>
-          <div class="empty-state-title">Chưa có ván đấu</div>
-          <div class="text-muted" style="margin-bottom:20px">Chọn chế độ để bắt đầu</div>
-          <div style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap">
-            <button class="btn btn-primary" onclick="App.openMatchmaking()">⚔️ Tìm đối thủ</button>
-            <button class="btn btn-secondary" onclick="App.openCreateRoom()">🎯 Tạo phòng</button>
-            <button class="btn btn-secondary" onclick="App.openJoinRoom()">🔗 Vào phòng</button>
-          </div>
-        </div>`;
+      arena.innerHTML = `<div class="empty-state"><div class="empty-state-icon">♟</div>
+        <div class="empty-state-title">Chưa có ván đấu</div>
+        <div class="text-muted" style="margin-bottom:20px">Chọn chế độ</div>
+        <div style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap">
+        <button class="btn btn-primary" onclick="App.openMatchmaking()">⚔️ Tìm đối thủ</button>
+        <button class="btn btn-secondary" onclick="App.openCreateRoom()">🎯 Tạo phòng</button>
+        <button class="btn btn-secondary" onclick="App.openJoinRoom()">🔗 Vào phòng</button>
+        </div></div>`;
     }
   },
 
@@ -470,20 +378,32 @@ const Game = {
     this.showGameEnd(data.result, data.reason, data);
   },
 
+  // ═══ FIX: chuẩn hóa result ═══
+  normalizeResult(result) {
+    if (!result) return null;
+    if (result === 'draw') return 'draw';
+    if (result === 'white' || result === 'w') return 'w';
+    if (result === 'black' || result === 'b') return 'b';
+    return result;
+  },
+
   showGameEnd(result, reason, data) {
     const my = this.myColor;
+    const normalized = this.normalizeResult(result);
+
     let title, icon, cls;
-    if (result === 'draw') { title = 'Hòa'; icon = '🤝'; cls = 'text-gold'; }
-    else if (result === my) { title = 'Bạn thắng!'; icon = '🏆'; cls = 'text-green'; }
-    else { title = 'Bạn thua'; icon = '😔'; cls = 'text-red'; }
+    if (normalized === 'draw') {
+      title = 'Hòa'; icon = '🤝'; cls = 'text-gold';
+    } else if (normalized === my) {
+      title = 'Bạn thắng!'; icon = '🏆'; cls = 'text-green';
+    } else {
+      title = 'Bạn thua'; icon = '😔'; cls = 'text-red';
+    }
 
     const reasonText = {
-      checkmate: 'Chiếu hết',
-      stalemate: 'Hết nước đi (hòa)',
-      resign: 'Đầu hàng',
-      disconnect: 'Mất kết nối',
-      timeout: 'Hết thời gian',
-      agreed: 'Thỏa thuận hòa'
+      checkmate: 'Chiếu hết', stalemate: 'Hết nước đi (hòa)',
+      resign: 'Đầu hàng', disconnect: 'Mất kết nối',
+      timeout: 'Hết thời gian', agreed: 'Thỏa thuận hòa'
     }[reason] || reason;
 
     let eloHtml = '';
@@ -492,17 +412,10 @@ const Game = {
       const newElo = my === 'w' ? data.eloResult.newEloW : data.eloResult.newEloB;
       const sign = myDelta >= 0 ? '+' : '';
       const color = myDelta >= 0 ? 'up' : 'down';
-      eloHtml = `
-        <div class="result-elo">
-          <div class="result-elo-item">
-            <div class="val text-gold">${newElo}</div>
-            <div class="lbl">ELO mới</div>
-          </div>
-          <div class="result-elo-item">
-            <div class="val change ${color}">${sign}${myDelta}</div>
-            <div class="lbl">Thay đổi</div>
-          </div>
-        </div>`;
+      eloHtml = `<div class="result-elo">
+        <div class="result-elo-item"><div class="val text-gold">${newElo}</div><div class="lbl">ELO mới</div></div>
+        <div class="result-elo-item"><div class="val change ${color}">${sign}${myDelta}</div><div class="lbl">Thay đổi</div></div>
+      </div>`;
     }
 
     const isPractice = this.practice && this.practice.active;
@@ -510,21 +423,16 @@ const Game = {
       ? `onclick="App.closeModal(); Game.leavePractice();"`
       : `onclick="App.closeModal(); Game.cleanup(); App.switchView('home');"`;
 
-    const html = `
-      <div class="modal result-modal">
-        <div class="result-icon">${icon}</div>
-        <div class="result-title ${cls}">${title}</div>
-        <div class="result-sub">${reasonText}</div>
-        ${eloHtml}
-        <div class="modal-actions">
-          <button class="btn btn-primary" ${btnHome}>Về trang chủ</button>
-        </div>
-      </div>`;
-    App.openModal(html, true);
+    App.openModal(`<div class="modal result-modal">
+      <div class="result-icon">${icon}</div>
+      <div class="result-title ${cls}">${title}</div>
+      <div class="result-sub">${reasonText}</div>
+      ${eloHtml}
+      <div class="modal-actions"><button class="btn btn-primary" ${btnHome}>Về trang chủ</button></div>
+    </div>`, true);
     if (!isPractice) App.refreshUser();
   },
 
-  // ═══ PRACTICE MODE — dùng AIWorker, không lag ═══
   startPractice(difficulty, playerColor) {
     this.practice = { active: true, difficulty, thinking: false };
     this.myColor = playerColor;
@@ -533,18 +441,14 @@ const Game = {
     this.validMoves = [];
     this.lastMove = null;
     this.state = {
-      board: CE.initBoard(),
-      turn: 'w',
+      board: CE.initBoard(), turn: 'w',
       castleW: { kside: true, qside: true },
       castleB: { kside: true, qside: true },
-      enPassant: null,
-      timeControl: null,
+      enPassant: null, timeControl: null,
       timeLeft: { w: null, b: null },
       white: playerColor === 'w' ? (App.user?.displayName || 'Bạn') : 'AI (Lv.' + difficulty + ')',
       black: playerColor === 'b' ? (App.user?.displayName || 'Bạn') : 'AI (Lv.' + difficulty + ')',
-      gameOver: false,
-      result: null,
-      reason: null
+      gameOver: false, result: null, reason: null
     };
     App.switchView('play');
     this.render();
@@ -566,27 +470,30 @@ const Game = {
     let result = null;
     try {
       if (typeof AIWorker !== 'undefined') {
-        result = await AIWorker.compute(
-          s.board, s.turn, s.enPassant, s.castleW, s.castleB,
-          timeLimit, 1, maxDepth
-        );
+        result = await AIWorker.compute(s.board, s.turn, s.enPassant, s.castleW, s.castleB, timeLimit, 1, maxDepth);
       }
-    } catch (e) {
-      console.warn('[Game] AIWorker failed, fallback:', e);
+    } catch (e) { console.warn('[AI practice]', e); }
+
+    // Fallback: ưu tiên ăn quân
+    if (!result || !result.move) {
+      try {
+        const legal = CE.getLegalMoves(s.board, s.turn, s.enPassant, s.castleW, s.castleB);
+        if (legal.length > 0) {
+          let best = legal[0], bestVal = 0;
+          for (const m of legal) {
+            const cap = s.board[m.tr][m.tc];
+            const val = cap ? (CE.PIECE_VAL[cap.toLowerCase()] || 0) : 0;
+            if (val > bestVal) { bestVal = val; best = m; }
+          }
+          result = { move: best };
+        }
+      } catch (e) {}
     }
 
     this.practice.thinking = false;
-
     if (result && result.move) {
       const m = result.move;
       this.applyPracticeMove(m.fr, m.fc, m.tr, m.tc, 'Q');
-    } else {
-      // Fallback: nước đi ngẫu nhiên hợp lệ
-      const legal = CE.getLegalMoves(s.board, s.turn, s.enPassant, s.castleW, s.castleB);
-      if (legal.length > 0) {
-        const m = legal[Math.floor(Math.random() * legal.length)];
-        this.applyPracticeMove(m.fr, m.fc, m.tr, m.tc, 'Q');
-      }
     }
   },
 
