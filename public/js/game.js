@@ -1,5 +1,9 @@
 'use strict';
 
+/* ═══════════════════════════════════════════════════════════════
+   GAME OBJECT
+   Phụ thuộc: CE (chess-engine.js), AIWorker (ai-worker.js), App, Sock
+   ═══════════════════════════════════════════════════════════════ */
 const Game = {
   state: null,
   myColor: null,
@@ -13,6 +17,7 @@ const Game = {
   drawOfferedBy: null,
   practice: { active: false, difficulty: 2, thinking: false },
 
+  // ═══ START (online) ═══
   start(roomId, myColor) {
     this.roomId = roomId;
     this.myColor = myColor;
@@ -49,6 +54,7 @@ const Game = {
     if (state.gameOver) this.showGameEnd(state.result, state.reason, null);
   },
 
+  // ═══ RENDER ═══
   render() {
     const s = this.state;
     const my = this.myColor;
@@ -99,9 +105,17 @@ const Game = {
   renderBoard() {
     const bd = document.getElementById('chessBoard');
     if (!bd || !this.state) return;
-    bd.innerHTML = '';
-    const flip = this.myColor === 'b';
     const board = this.state.board;
+    const flip = this.myColor === 'b';
+    const frag = document.createDocumentFragment();
+
+    const validSet = new Set(this.validMoves.map(m => m.tr * 8 + m.tc));
+
+    let checkR = -1, checkC = -1;
+    if (this.state.turn && CE.isInCheck(board, this.state.turn)) {
+      const kpos = CE.findKing(board, this.state.turn);
+      if (kpos) { checkR = kpos[0]; checkC = kpos[1]; }
+    }
 
     for (let _r = 0; _r < 8; _r++) {
       for (let _c = 0; _c < 8; _c++) {
@@ -111,24 +125,19 @@ const Game = {
         const piece = board[r][c];
 
         const div = document.createElement('div');
-        div.className = 'sq ' + (isLight ? 'light' : 'dark');
+        let cls = 'sq ' + (isLight ? 'light' : 'dark');
 
         if (this.lastMove) {
           if ((this.lastMove.from.r === r && this.lastMove.from.c === c) ||
               (this.lastMove.to.r === r && this.lastMove.to.c === c)) {
-            div.classList.add('last-move');
+            cls += ' last-move';
           }
         }
-        if (this.selected && this.selected.r === r && this.selected.c === c) {
-          div.classList.add('selected');
-        }
-        const isValid = this.validMoves.some(m => m.tr === r && m.tc === c);
-        if (isValid) div.classList.add(piece ? 'capture' : 'valid');
+        if (this.selected && this.selected.r === r && this.selected.c === c) cls += ' selected';
+        if (validSet.has(r * 8 + c)) cls += piece ? ' capture' : ' valid';
+        if (r === checkR && c === checkC) cls += ' check';
 
-        if (this.state.turn && CE.isInCheck(board, this.state.turn)) {
-          const kpos = CE.findKing(board, this.state.turn);
-          if (kpos && kpos[0] === r && kpos[1] === c) div.classList.add('check');
-        }
+        div.className = cls;
 
         if (piece) {
           const color = CE.colorOf(piece);
@@ -154,9 +163,11 @@ const Game = {
         }
 
         div.addEventListener('click', () => this.onSquareClick(r, c));
-        bd.appendChild(div);
+        frag.appendChild(div);
       }
     }
+    bd.innerHTML = '';
+    bd.appendChild(frag);
   },
 
   onSquareClick(r, c) {
@@ -328,7 +339,7 @@ const Game = {
 
   startTimer() {
     this.stopTimer();
-    this.timerInterval = setInterval(() => this.tickTimer(), 100);
+    this.timerInterval = setInterval(() => this.tickTimer(), 250);
   },
   stopTimer() {
     if (this.timerInterval) clearInterval(this.timerInterval);
@@ -462,13 +473,9 @@ const Game = {
   showGameEnd(result, reason, data) {
     const my = this.myColor;
     let title, icon, cls;
-    if (result === 'draw') {
-      title = 'Hòa'; icon = '🤝'; cls = 'text-gold';
-    } else if (result === my) {
-      title = 'Bạn thắng!'; icon = '🏆'; cls = 'text-green';
-    } else {
-      title = 'Bạn thua'; icon = '😔'; cls = 'text-red';
-    }
+    if (result === 'draw') { title = 'Hòa'; icon = '🤝'; cls = 'text-gold'; }
+    else if (result === my) { title = 'Bạn thắng!'; icon = '🏆'; cls = 'text-green'; }
+    else { title = 'Bạn thua'; icon = '😔'; cls = 'text-red'; }
 
     const reasonText = {
       checkmate: 'Chiếu hết',
@@ -517,7 +524,7 @@ const Game = {
     if (!isPractice) App.refreshUser();
   },
 
-  // ═══ PRACTICE MODE ═══
+  // ═══ PRACTICE MODE — dùng AIWorker, không lag ═══
   startPractice(difficulty, playerColor) {
     this.practice = { active: true, difficulty, thinking: false };
     this.myColor = playerColor;
@@ -533,8 +540,8 @@ const Game = {
       enPassant: null,
       timeControl: null,
       timeLeft: { w: null, b: null },
-      white: playerColor === 'w' ? (App.user?.displayName || 'Bạn') : 'AI (depth ' + difficulty + ')',
-      black: playerColor === 'b' ? (App.user?.displayName || 'Bạn') : 'AI (depth ' + difficulty + ')',
+      white: playerColor === 'w' ? (App.user?.displayName || 'Bạn') : 'AI (Lv.' + difficulty + ')',
+      black: playerColor === 'b' ? (App.user?.displayName || 'Bạn') : 'AI (Lv.' + difficulty + ')',
       gameOver: false,
       result: null,
       reason: null
@@ -543,26 +550,44 @@ const Game = {
     this.render();
     this.startTimer();
     if (typeof Vip !== 'undefined' && Vip.active) Vip.show();
-    if (playerColor === 'b') setTimeout(() => this.makeAIMove(), 500);
+    if (playerColor === 'b') setTimeout(() => this.makeAIMove(), 200);
   },
 
-  makeAIMove() {
+  async makeAIMove() {
     if (!this.practice.active || !this.state || this.state.gameOver) return;
     if (this.state.turn === this.myColor) return;
     this.practice.thinking = true;
     this.updateStatus();
-    setTimeout(() => {
-      const s = this.state;
-      const result = CE.getBestMove(
-        s.board, s.turn, s.enPassant, s.castleW, s.castleB,
-        1200, 1, this.practice.difficulty
-      );
-      if (result && result.move) {
-        const m = result.move;
+
+    const s = this.state;
+    const timeLimit = this.practice.difficulty >= 4 ? 900 : 500;
+    const maxDepth = Math.min(this.practice.difficulty + 1, 4);
+
+    let result = null;
+    try {
+      if (typeof AIWorker !== 'undefined') {
+        result = await AIWorker.compute(
+          s.board, s.turn, s.enPassant, s.castleW, s.castleB,
+          timeLimit, 1, maxDepth
+        );
+      }
+    } catch (e) {
+      console.warn('[Game] AIWorker failed, fallback:', e);
+    }
+
+    this.practice.thinking = false;
+
+    if (result && result.move) {
+      const m = result.move;
+      this.applyPracticeMove(m.fr, m.fc, m.tr, m.tc, 'Q');
+    } else {
+      // Fallback: nước đi ngẫu nhiên hợp lệ
+      const legal = CE.getLegalMoves(s.board, s.turn, s.enPassant, s.castleW, s.castleB);
+      if (legal.length > 0) {
+        const m = legal[Math.floor(Math.random() * legal.length)];
         this.applyPracticeMove(m.fr, m.fc, m.tr, m.tc, 'Q');
       }
-      this.practice.thinking = false;
-    }, 150);
+    }
   },
 
   applyPracticeMove(fr, fc, tr, tc, promo) {
@@ -589,6 +614,7 @@ const Game = {
     this.renderBoard();
     this.updateStatus();
     this.updateActivePanel();
+
     const legal2 = CE.getLegalMoves(s.board, s.turn, s.enPassant, s.castleW, s.castleB);
     if (legal2.length === 0) {
       const inCheck = CE.isInCheck(s.board, s.turn);
@@ -604,7 +630,7 @@ const Game = {
       this.showGameEnd(s.result, s.reason, null);
       return;
     }
-    if (s.turn !== this.myColor) setTimeout(() => this.makeAIMove(), 400);
+    if (s.turn !== this.myColor) setTimeout(() => this.makeAIMove(), 200);
   },
 
   leavePractice() {
