@@ -582,7 +582,7 @@ io.on('connection', (socket) => {
       moveHistory: room.moveHistory,
       gameOver: room.gameOver,
       result: room.result,
-      reason: room.reason
+      reason: room.reason,
       castleW: room.castleW,
       castleB: room.castleB,
       enPassant: room.enPassant
