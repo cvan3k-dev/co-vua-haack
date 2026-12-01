@@ -6,79 +6,22 @@ const Vip = {
   autoPlay: false,
   showDanger: false,
   depth: 3,
-  worker: null,
-  workerBusy: false,
-  pendingResolve: null,
   autoPlayTimer: null,
   lastBest: null,
   lastBoardHash: null,
   cachedBest: null,
+  refreshDebounce: null,
 
   init() {
     if (!App.user?.isAdmin) return;
     this.active = true;
     this.injectUI();
-    this.spawnWorker();
     const origRender = Game.renderBoard.bind(Game);
     Game.renderBoard = () => {
       origRender();
       if (this.showDanger) this.paintDanger();
-      if (this.autoPlay && this.isMyTurn()) setTimeout(() => this.autoPlayMove(), 350);
+      if (this.autoPlay && this.isMyTurn()) setTimeout(() => this.autoPlayMove(), 300);
     };
-  },
-
-  spawnWorker() {
-    try {
-      const src = `
-        self.importScripts('/chess-engine.js');
-        self.onmessage = function(e) {
-          const { id, board, turn, enp, cW, cB, maxTime, minDepth, maxDepth } = e.data;
-          try {
-            const result = CE.getBestMove(board, turn, enp, cW, cB, maxTime, minDepth, maxDepth);
-            self.postMessage({ id, result });
-          } catch (err) {
-            self.postMessage({ id, error: String(err) });
-          }
-        };
-      `;
-      const blob = new Blob([src], { type: 'application/javascript' });
-      this.worker = new Worker(URL.createObjectURL(blob));
-      this.worker.onmessage = (e) => {
-        this.workerBusy = false;
-        if (this.pendingResolve) {
-          const fn = this.pendingResolve;
-          this.pendingResolve = null;
-          fn(e.data.result);
-        }
-      };
-    } catch (err) {
-      console.warn('[Vip] Worker not available, fallback to sync:', err);
-      this.worker = null;
-    }
-  },
-
-  computeBest(board, turn, enp, cW, cB, maxTime, minDepth, maxDepth) {
-    return new Promise((resolve) => {
-      if (this.worker) {
-        const id = Math.random();
-        this.pendingResolve = resolve;
-        this.worker.postMessage({ id, board, turn, enp, cW, cB, maxTime, minDepth, maxDepth });
-        // Safety timeout
-        setTimeout(() => {
-          if (this.pendingResolve === resolve) {
-            this.pendingResolve = null;
-            resolve(null);
-          }
-        }, maxTime + 500);
-      } else {
-        // Fallback sync
-        setTimeout(() => {
-          try {
-            resolve(CE.getBestMove(board, turn, enp, cW, cB, maxTime, minDepth, maxDepth));
-          } catch (e) { resolve(null); }
-        }, 10);
-      }
-    });
   },
 
   injectUI() {
@@ -98,7 +41,7 @@ const Vip = {
         </div>
         <div style="margin-bottom:10px;padding:8px;background:rgba(168,85,247,.08);border-radius:8px">
           <div style="font-size:10px;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:1px;margin-bottom:6px">🎯 Độ sâu AI: <span id="vipDepthVal" style="color:#c9a3ff">${this.depth}</span></div>
-          <input type="range" id="vipDepth" min="1" max="6" value="${this.depth}" oninput="Vip.setDepth(this.value)" style="width:100%">
+          <input type="range" id="vipDepth" min="1" max="5" value="${this.depth}" oninput="Vip.setDepth(this.value)" style="width:100%">
         </div>
         <div style="display:flex;gap:6px;margin-bottom:6px">
           <button id="vipAutoBtn" onclick="Vip.toggleAutoPlay()" style="flex:1;padding:8px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);border-radius:8px;color:var(--text);font-size:11px;font-weight:800;cursor:pointer">⚡ Auto-play: OFF</button>
@@ -138,31 +81,50 @@ const Vip = {
     this.refresh();
   },
 
-  async refresh() {
+  refresh() {
+    if (this.refreshDebounce) clearTimeout(this.refreshDebounce);
+    this.refreshDebounce = setTimeout(() => this._doRefresh(), 150);
+  },
+
+  async _doRefresh() {
     if (!Game.state) return;
     const s = Game.state;
     const bm = document.getElementById('vipBestMove');
     const ev = document.getElementById('vipEval');
-    if (bm) bm.textContent = '⟳ Đang tính...';
-    if (ev) ev.textContent = 'Đánh giá: ...';
 
-    // Cache check
-    const hash = JSON.stringify(s.board) + s.turn;
+    const hash = JSON.stringify(s.board) + '|' + s.turn;
     if (this.cachedBest && this.lastBoardHash === hash) {
       this.applyBestResult(this.cachedBest);
+      this.updateOppInfo();
       return;
     }
 
-    const result = await this.computeBest(
-      s.board, s.turn, s.enPassant, s.castleW, s.castleB,
-      900, 1, this.depth
-    );
+    if (bm) bm.textContent = '⟳ Đang tính...';
+    if (ev) ev.textContent = '...';
+
+    let result = null;
+    try {
+      if (typeof AIWorker !== 'undefined') {
+        result = await AIWorker.compute(
+          s.board, s.turn, s.enPassant, s.castleW, s.castleB,
+          700, 1, this.depth
+        );
+      } else if (typeof CE !== 'undefined') {
+        // Fallback sync nếu AIWorker không load
+        await new Promise(r => setTimeout(r, 20));
+        result = CE.getBestMove(s.board, s.turn, s.enPassant, s.castleW, s.castleB, 700, 1, this.depth);
+      }
+    } catch (e) {
+      console.error('[Vip] compute error:', e);
+    }
+
     if (result) {
       this.cachedBest = result;
       this.lastBoardHash = hash;
       this.applyBestResult(result);
     } else {
       if (bm) bm.textContent = 'Lỗi tính';
+      if (ev) ev.textContent = 'Thử lại sau';
     }
     this.updateOppInfo();
   },
@@ -181,7 +143,7 @@ const Vip = {
     if (bm) bm.textContent = from + ' → ' + to;
     const sc = (result.score / 100).toFixed(2);
     const ev = document.getElementById('vipEval');
-    if (ev) ev.textContent = 'Đánh giá: ' + (parseFloat(sc) >= 0 ? '+' : '') + sc + ' (depth ' + (result.depth || 0) + ')';
+    if (ev) ev.textContent = 'Đánh giá: ' + (parseFloat(sc) >= 0 ? '+' : '') + sc + ' (d' + (result.depth || 0) + ')';
     this.lastBest = m;
   },
 
@@ -190,13 +152,12 @@ const Vip = {
     if (!el || !Game.state) return;
     const s = Game.state;
     if (Game.practice && Game.practice.active) {
-      el.innerHTML = '<b style="color:#c9a3ff">Đối thủ:</b> AI (Practice Mode)';
+      el.innerHTML = '<b style="color:#c9a3ff">Đối thủ:</b> AI (Practice)';
       return;
     }
     const oppName = Game.myColor === 'w' ? s.black : s.white;
     const oppRem = s.timeLeft?.[Game.myColor === 'w' ? 'b' : 'w'];
-    el.innerHTML = `<b style="color:#c9a3ff">Đối thủ:</b> ${this.esc(oppName)}<br>
-      Thời gian: ${this.fmt(oppRem)}`;
+    el.innerHTML = `<b style="color:#c9a3ff">Đối thủ:</b> ${this.esc(oppName)}<br>Thời gian: ${this.fmt(oppRem)}`;
   },
 
   fmt(ms) {
@@ -225,10 +186,21 @@ const Vip = {
     if (!this.autoPlay || !Game.state || Game.state.gameOver) return;
     if (!this.isMyTurn()) return;
     const s = Game.state;
-    const result = await this.computeBest(
-      s.board, s.turn, s.enPassant, s.castleW, s.castleB,
-      1200, 2, Math.min(4, this.depth + 1)
-    );
+
+    let result = null;
+    try {
+      if (typeof AIWorker !== 'undefined') {
+        result = await AIWorker.compute(
+          s.board, s.turn, s.enPassant, s.castleW, s.castleB,
+          700, 2, Math.min(4, this.depth)
+        );
+      } else if (typeof CE !== 'undefined') {
+        result = CE.getBestMove(s.board, s.turn, s.enPassant, s.castleW, s.castleB, 700, 2, Math.min(4, this.depth));
+      }
+    } catch (e) {
+      console.error('[Vip autoplay]', e);
+    }
+
     if (!result || !result.move || !this.autoPlay) return;
     const m = result.move;
     Game.selected = { r: m.fr, c: m.fc };
@@ -243,7 +215,7 @@ const Vip = {
       } else {
         Game.sendMove(m.fr, m.fc, m.tr, m.tc, 'Q');
       }
-    }, 150);
+    }, 120);
   },
 
   isMyTurn() {
@@ -274,8 +246,7 @@ const Vip = {
     targets.forEach(t => {
       const [r, c] = t.split(',').map(Number);
       const _r = flip ? 7 - r : r, _c = flip ? 7 - c : c;
-      const idx = _r * 8 + _c;
-      const el = children[idx];
+      const el = children[_r * 8 + _c];
       if (el) {
         el.style.boxShadow = 'inset 0 0 0 3px rgba(255,50,50,.55)';
         el.dataset.dangerMark = '1';
