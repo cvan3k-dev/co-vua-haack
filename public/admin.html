@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Admin Dashboard — Chess Master</title>
+<link rel="stylesheet" href="css/style.css">
+<style>
+.admin-content{padding:24px 32px;overflow-y:auto;flex:1}
+.stats-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px;margin-bottom:24px}
+.stat-card{background:var(--bg-2);border:1px solid var(--border);border-radius:14px;padding:18px}
+.stat-card-label{font-size:11px;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:1.5px;margin-bottom:8px}
+.stat-card-value{font-size:32px;font-weight:900;color:var(--gold-bright);font-family:'Courier New',monospace}
+.stat-card-sub{font-size:12px;color:var(--muted);margin-top:4px}
+.users-table{width:100%;border-collapse:collapse;background:var(--bg-2);border-radius:14px;overflow:hidden}
+.users-table th{padding:12px 14px;text-align:left;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:1.5px;color:var(--muted);border-bottom:1px solid var(--border);background:var(--bg-3)}
+.users-table td{padding:10px 14px;border-bottom:1px solid var(--border);font-size:13px;vertical-align:middle}
+.users-table tr:hover td{background:rgba(212,160,23,.04)}
+.users-table tr.banned td{opacity:.55}
+.tbl-actions{display:flex;gap:6px;justify-content:flex-end}
+.tbl-input{padding:6px 10px;background:var(--bg-3);border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:13px;outline:none;width:100%;max-width:280px}
+.badge-sm{padding:2px 8px;border-radius:6px;font-size:10px;font-weight:800;text-transform:uppercase}
+.badge-admin{background:rgba(212,160,23,.2);color:var(--gold)}
+.badge-banned{background:rgba(224,82,82,.2);color:var(--red)}
+.badge-active{background:rgba(107,191,94,.2);color:var(--green)}
+.filter-bar{display:flex;gap:10px;margin-bottom:14px;flex-wrap:wrap}
+</style>
+</head>
+<body>
+<div class="app-shell">
+  <aside class="sidebar">
+    <div class="sidebar-brand">
+      <div class="sidebar-brand-icon">🛠️</div>
+      <div class="sidebar-brand-name">ADMIN</div>
+    </div>
+    <ul class="nav-list">
+      <li class="nav-item on" data-tab="dash" onclick="Adm.switchTab('dash')">
+        <span class="nav-item-icon">📊</span><span>Dashboard</span>
+      </li>
+      <li class="nav-item" data-tab="users" onclick="Adm.switchTab('users')">
+        <span class="nav-item-icon">👥</span><span>Quản lý User</span>
+      </li>
+      <li class="nav-item" data-tab="matches" onclick="Adm.switchTab('matches')">
+        <span class="nav-item-icon">⚔️</span><span>Lịch sử trận</span>
+      </li>
+      <li class="nav-item" data-tab="system" onclick="Adm.switchTab('system')">
+        <span class="nav-item-icon">⚙️</span><span>Cấu hình</span>
+      </li>
+      <li class="nav-item" onclick="location.href='/app.html'">
+        <span class="nav-item-icon">🔙</span><span>Về App</span>
+      </li>
+    </ul>
+    <div class="sidebar-user">
+      <div class="avatar" id="adminAvatar">AD</div>
+      <div class="sidebar-user-info">
+        <div class="sidebar-user-name">Admin</div>
+        <div class="sidebar-user-elo" style="color:var(--muted)">Quản trị viên</div>
+      </div>
+    </div>
+  </aside>
+
+  <main class="admin-content">
+    <!-- DASHBOARD -->
+    <section id="tab-dash">
+      <div class="page-header">
+        <div>
+          <div class="page-title">📊 Dashboard</div>
+          <div class="page-subtitle">Tổng quan hệ thống</div>
+        </div>
+        <button class="btn btn-ghost btn-sm" onclick="Adm.loadDashboard()">🔄 Làm mới</button>
+      </div>
+      <div class="stats-grid" id="statsGrid"></div>
+      <div class="card" style="padding:0;overflow:hidden">
+        <div style="padding:14px 18px;border-bottom:1px solid var(--border);font-weight:800">Top 5 ELO cao nhất</div>
+        <table class="users-table">
+          <thead><tr><th>#</th><th>Người chơi</th><th>ELO</th><th>Cao nhất</th><th>Trận</th></tr></thead>
+          <tbody id="dashTop5"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- USERS -->
+    <section id="tab-users" style="display:none">
+      <div class="page-header">
+        <div>
+          <div class="page-title">👥 Quản lý người dùng</div>
+          <div class="page-subtitle">Ban, reset ELO, xóa tài khoản</div>
+        </div>
+        <button class="btn btn-ghost btn-sm" onclick="Adm.loadUsers()">🔄 Làm mới</button>
+      </div>
+      <div class="filter-bar">
+        <input class="tbl-input" id="userSearch" placeholder="🔍 Tìm theo username hoặc tên hiển thị..." oninput="Adm.filterUsers()">
+        <select class="tbl-input" id="userFilter" onchange="Adm.filterUsers()" style="max-width:180px">
+          <option value="all">Tất cả</option>
+          <option value="active">Hoạt động</option>
+          <option value="banned">Bị ban</option>
+          <option value="admin">Admin</option>
+        </select>
+      </div>
+      <table class="users-table">
+        <thead><tr>
+          <th>Username</th><th>Hiển thị</th><th>ELO</th>
+          <th class="hide-mobile">Trận</th><th>Trạng thái</th>
+          <th style="text-align:right">Thao tác</th>
+        </tr></thead>
+        <tbody id="usersBody"></tbody>
+      </table>
+    </section>
+
+    <!-- MATCHES -->
+    <section id="tab-matches" style="display:none">
+      <div class="page-header">
+        <div>
+          <div class="page-title">⚔️ Lịch sử trận</div>
+          <div class="page-subtitle">50 trận gần nhất</div>
+        </div>
+        <button class="btn btn-ghost btn-sm" onclick="Adm.loadMatches()">🔄 Làm mới</button>
+      </div>
+      <table class="users-table">
+        <thead><tr>
+          <th>Trắng</th><th>Đen</th><th>Kết quả</th>
+          <th class="hide-mobile">ELO sau</th><th class="hide-mobile">Thay đổi</th>
+          <th class="hide-mobile">Thời gian</th>
+        </tr></thead>
+        <tbody id="matchesBody"></tbody>
+      </table>
+    </section>
+
+    <!-- SYSTEM -->
+    <section id="tab-system" style="display:none">
+      <div class="page-header">
+        <div>
+          <div class="page-title">⚙️ Cấu hình hệ thống</div>
+          <div class="page-subtitle">Thông tin & hướng dẫn</div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="settings-section">
+          <div class="settings-section-title">📋 Thông tin hệ thống</div>
+          <div class="settings-row">
+            <div class="settings-row-label">Công thức ELO</div>
+            <div class="settings-row-value">K = 32 (dưới 30 trận) · K = 16 (từ 30 trận)</div>
+          </div>
+          <div class="settings-row">
+            <div class="settings-row-label">Elo khởi điểm</div>
+            <div class="settings-row-value">1000</div>
+          </div>
+          <div class="settings-row">
+            <div class="settings-row-label">Matchmaking range</div>
+            <div class="settings-row-value">±200 ELO</div>
+          </div>
+          <div class="settings-row">
+            <div class="settings-row-label">Timeout matchmaking</div>
+            <div class="settings-row-value">60 giây</div>
+          </div>
+        </div>
+        <div class="settings-section">
+          <div class="settings-section-title">🔐 Tài khoản Admin</div>
+          <div class="settings-row">
+            <div class="settings-row-label">Admin mặc định</div>
+            <div class="settings-row-value">admin / admin123</div>
+          </div>
+          <div class="settings-row">
+            <div class="settings-row-label">Quyền Admin</div>
+            <div class="settings-row-value">Dùng tool VIP, quản lý user, không hiện trong BXH</div>
+          </div>
+        </div>
+        <div class="settings-section">
+          <div class="settings-section-title">🛠️ Hướng dẫn Tool VIP</div>
+          <div style="font-size:13px;color:var(--muted);line-height:1.8">
+            Khi admin đang chơi cờ (online hoặc practice), tool VIP tự xuất hiện dưới dạng nút 🤖 nổi ở góc phải dưới.
+            <br>Bấm vào để mở panel điều khiển gồm:
+            <ul style="margin-left:20px;margin-top:6px">
+              <li><b>Gợi ý nước đi</b> — AI tính nước tốt nhất cho bạn</li>
+              <li><b>Xem trước 3-5 nước</b> — hiện biến chính</li>
+              <li><b>Auto-play</b> — tool tự chơi thay bạn</li>
+              <li><b>Highlight ô nguy hiểm</b> — ô đối thủ có thể ăn</li>
+              <li><b>Xem đối thủ</b> — ELO, thời gian còn lại</li>
+              <li><b>Depth 1-8</b> — độ sâu AI</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div class="toast-container" id="toasts"></div>
+<script src="js/auth.js"></script>
+<script src="js/admin.js"></script>
+</body>
+</html>

@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Chess Master Pro</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="app-shell">
+
+  <aside class="sidebar">
+    <div class="sidebar-brand">
+      <div class="sidebar-brand-icon">♞</div>
+      <div class="sidebar-brand-name">CHESS MASTER</div>
+    </div>
+    <ul class="nav-list">
+      <li class="nav-item on" data-view="home" onclick="switchView('home')">
+        <span class="nav-item-icon">🏠</span><span>Trang chủ</span>
+      </li>
+      <li class="nav-item" data-view="play" onclick="switchView('play')">
+        <span class="nav-item-icon">♟</span><span>Chơi</span>
+      </li>
+      <li class="nav-item" data-view="friends" onclick="switchView('friends')">
+        <span class="nav-item-icon">👥</span><span>Bạn bè</span>
+        <span class="nav-badge" id="sideBadgeFriends" style="display:none">0</span>
+      </li>
+      <li class="nav-item" data-view="ranks" onclick="switchView('ranks')">
+        <span class="nav-item-icon">🏆</span><span>Bảng xếp hạng</span>
+      </li>
+      <li class="nav-item" data-view="settings" onclick="switchView('settings')">
+        <span class="nav-item-icon">⚙️</span><span>Cài đặt</span>
+      </li>
+      <li class="nav-item" id="navAdmin" data-view="admin" onclick="openAdmin()" style="display:none">
+        <span class="nav-item-icon">🛠️</span><span>Admin Tool</span>
+      </li>
+    </ul>
+    <div class="sidebar-user" onclick="switchView('settings')">
+      <div class="avatar" id="sideAvatar">?</div>
+      <div class="sidebar-user-info">
+        <div class="sidebar-user-name" id="sideName">...</div>
+        <div class="sidebar-user-elo" id="sideElo">-- ELO</div>
+      </div>
+    </div>
+  </aside>
+
+  <main class="content">
+
+    <section class="view on" id="view-home">
+      <div class="page-header">
+        <div>
+          <div class="page-title">Xin chào 👋</div>
+          <div class="page-subtitle">Sẵn sàng leo rank chưa?</div>
+        </div>
+      </div>
+
+      <div class="home-grid">
+        <div>
+          <div class="hero-card">
+            <div class="hero-greeting">ELO hiện tại của bạn</div>
+            <div class="hero-name" id="homeEloBig">1000</div>
+            <div class="hero-stats">
+              <div>
+                <div class="hero-stat-val" id="homeHighestElo">1000</div>
+                <div class="hero-stat-lbl">Cao nhất</div>
+              </div>
+              <div>
+                <div class="hero-stat-val" id="homeGames">0</div>
+                <div class="hero-stat-lbl">Trận đã đấu</div>
+              </div>
+              <div>
+                <div class="hero-stat-val" id="homeWins">0</div>
+                <div class="hero-stat-lbl">Thắng</div>
+              </div>
+              <div>
+                <div class="hero-stat-val" id="homeLosses">0</div>
+                <div class="hero-stat-lbl">Thua</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="quick-actions">
+            <button class="action-card" onclick="openMatchmaking()">
+              <div class="action-card-icon">⚔️</div>
+              <div>
+                <div class="action-card-title">Tìm đối thủ</div>
+                <div class="action-card-sub">Xếp cặp theo ELO</div>
+              </div>
+            </button>
+            <button class="action-card" onclick="openCreateRoom()">
+              <div class="action-card-icon">🎯</div>
+              <div>
+                <div class="action-card-title">Tạo phòng</div>
+                <div class="action-card-sub">Gửi mã cho bạn</div>
+              </div>
+            </button>
+            <button class="action-card" onclick="openJoinRoom()">
+              <div class="action-card-icon">🔗</div>
+              <div>
+                <div class="action-card-title">Vào phòng</div>
+                <div class="action-card-sub">Nhập mã 6 số</div>
+              </div>
+            </button>
+            <button class="action-card" onclick="App.openPractice()">
+              <div class="action-card-icon">🤖</div>
+              <div>
+                <div class="action-card-title">Chơi với AI</div>
+                <div class="action-card-sub">Luyện tập (no ELO)</div>
+              </div>
+            </button>
+            <button class="action-card" onclick="switchView('friends')">
+              <div class="action-card-icon">🤝</div>
+              <div>
+                <div class="action-card-title">Bạn bè</div>
+                <div class="action-card-sub">Kết bạn & thách đấu</div>
+              </div>
+            </button>
+          </div>
+
+          <div class="card" style="margin-top:20px">
+            <div class="card-title">Bạn bè đang online</div>
+            <div id="homeOnlineFriends" class="online-list">
+              <div class="empty-state" style="padding:20px">
+                <div class="text-muted" style="font-size:13px">Chưa có bạn bè online</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <div class="card">
+            <div class="card-title">Top 5 cao thủ</div>
+            <div id="homeTop5"></div>
+            <button class="btn btn-ghost btn-sm btn-block" style="margin-top:12px" onclick="switchView('ranks')">Xem toàn bộ →</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="view" id="view-play">
+      <div class="game-view" id="gameArena">
+        <div class="empty-state">
+          <div class="empty-state-icon">♟</div>
+          <div class="empty-state-title">Chưa có ván đấu</div>
+          <div class="text-muted" style="margin-bottom:20px">Chọn chế độ để bắt đầu</div>
+          <div style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap">
+            <button class="btn btn-primary" onclick="openMatchmaking()">⚔️ Tìm đối thủ</button>
+            <button class="btn btn-secondary" onclick="openCreateRoom()">🎯 Tạo phòng</button>
+            <button class="btn btn-secondary" onclick="openJoinRoom()">🔗 Vào phòng</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="view" id="view-friends">
+      <div class="page-header">
+        <div>
+          <div class="page-title">👥 Bạn bè</div>
+          <div class="page-subtitle">Kết bạn và thách đấu</div>
+        </div>
+        <button class="btn btn-primary btn-sm" onclick="openAddFriend()">➕ Thêm bạn</button>
+      </div>
+
+      <div class="friends-tabs">
+        <button class="friends-tab on" data-tab="all" onclick="switchFriendsTab('all')">Bạn bè</button>
+        <button class="friends-tab" data-tab="pending" onclick="switchFriendsTab('pending')">
+          Lời mời <span class="badge" id="pendingBadge" style="display:none">0</span>
+        </button>
+        <button class="friends-tab" data-tab="sent" onclick="switchFriendsTab('sent')">Đã gửi</button>
+      </div>
+
+      <div id="friendsList"></div>
+    </section>
+
+    <section class="view" id="view-ranks">
+      <div class="page-header">
+        <div>
+          <div class="page-title">🏆 Bảng xếp hạng</div>
+          <div class="page-subtitle">Top 100 cao thủ server</div>
+        </div>
+        <button class="btn btn-ghost btn-sm" onclick="loadLeaderboard()">🔄 Làm mới</button>
+      </div>
+
+      <div class="card" style="padding:0;overflow:hidden">
+        <table class="leaderboard-table">
+          <thead>
+            <tr>
+              <th style="width:60px">#</th>
+              <th>Người chơi</th>
+              <th style="width:90px">ELO</th>
+              <th style="width:80px" class="hide-mobile">Cao nhất</th>
+              <th style="width:70px" class="hide-mobile">Trận</th>
+              <th style="width:80px" class="hide-mobile">T/B/H</th>
+            </tr>
+          </thead>
+          <tbody id="ranksBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="view" id="view-settings">
+      <div class="page-header">
+        <div class="page-title">⚙️ Cài đặt</div>
+      </div>
+
+      <div class="card">
+        <div class="settings-section">
+          <div class="settings-section-title">Tài khoản</div>
+          <div class="settings-row">
+            <div>
+              <div class="settings-row-label">Tên đăng nhập</div>
+              <div class="settings-row-value" id="setUsername">-</div>
+            </div>
+          </div>
+          <div class="settings-row">
+            <div>
+              <div class="settings-row-label">Tên hiển thị</div>
+              <div class="settings-row-value" id="setDisplayName">-</div>
+            </div>
+            <button class="btn btn-secondary btn-sm" onclick="openRename()">Đổi tên</button>
+          </div>
+          <div class="settings-row">
+            <div>
+              <div class="settings-row-label">Mã PIN</div>
+              <div class="settings-row-value">••••</div>
+            </div>
+            <button class="btn btn-secondary btn-sm" onclick="openChangePin()">Đổi PIN</button>
+          </div>
+        </div>
+
+        <div class="settings-section">
+          <div class="settings-section-title">Thống kê</div>
+          <div class="stats-mini">
+            <div class="stat-mini">
+              <div class="stat-mini-val" id="setElo">1000</div>
+              <div class="stat-mini-lbl">ELO</div>
+            </div>
+            <div class="stat-mini">
+              <div class="stat-mini-val" id="setHigh">1000</div>
+              <div class="stat-mini-lbl">Cao nhất</div>
+            </div>
+            <div class="stat-mini">
+              <div class="stat-mini-val" id="setGames">0</div>
+              <div class="stat-mini-lbl">Trận</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="settings-section">
+          <div class="settings-section-title">Khác</div>
+          <div class="settings-row">
+            <div class="settings-row-label">Đăng xuất</div>
+            <button class="btn btn-danger btn-sm" onclick="doLogout()">Đăng xuất</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<nav class="mobile-nav">
+  <ul class="mobile-nav-list">
+    <li class="mobile-nav-item on" data-view="home" onclick="switchView('home')">
+      <span class="icon">🏠</span><span>Trang chủ</span>
+    </li>
+    <li class="mobile-nav-item" data-view="play" onclick="switchView('play')">
+      <span class="icon">♟</span><span>Chơi</span>
+    </li>
+    <li class="mobile-nav-item" data-view="friends" onclick="switchView('friends')">
+      <span class="icon">👥</span><span>Bạn bè</span>
+      <span class="badge" id="mobBadgeFriends" style="display:none">0</span>
+    </li>
+    <li class="mobile-nav-item" data-view="ranks" onclick="switchView('ranks')">
+      <span class="icon">🏆</span><span>Hạng</span>
+    </li>
+    <li class="mobile-nav-item" data-view="settings" onclick="switchView('settings')">
+      <span class="icon">⚙️</span><span>Cài đặt</span>
+    </li>
+  </ul>
+</nav>
+
+<div id="modals"></div>
+<div class="toast-container" id="toasts"></div>
+
+<script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+<script src="chess-engine.js"></script>
+<script src="js/auth.js"></script>
+<script src="js/socket.js"></script>
+<script src="js/game.js"></script>
+<script src="js/app.js"></script>
+<script src="js/vip-tool.js"></script>
+</body>
+</html>

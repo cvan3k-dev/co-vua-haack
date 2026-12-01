@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Chess Master Pro — Đăng nhập</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="auth-page">
+  <div class="auth-card">
+    <div class="auth-logo">
+      <div class="auth-logo-icon">♞</div>
+      <h1>CHESS MASTER</h1>
+      <p>PRO EDITION · ELO RANKED</p>
+    </div>
+
+    <div class="auth-tabs">
+      <button class="auth-tab on" id="tabLogin" onclick="switchTab('login')">Đăng nhập</button>
+      <button class="auth-tab" id="tabRegister" onclick="switchTab('register')">Đăng ký</button>
+    </div>
+
+    <form id="formLogin" onsubmit="doLogin(event)">
+      <div class="field">
+        <label>Tên người dùng</label>
+        <input type="text" id="loginUser" placeholder="VD: player01" autocomplete="username" required minlength="2" maxlength="24">
+      </div>
+      <div class="field">
+        <label>Mã PIN</label>
+        <input type="password" id="loginPin" placeholder="Ít nhất 4 ký tự" autocomplete="current-password" required minlength="4">
+      </div>
+      <button type="submit" class="btn btn-primary btn-block btn-lg">Đăng nhập →</button>
+      <div class="hint" style="text-align:center;margin-top:14px;color:var(--muted);font-size:12px;">
+        Chưa có tài khoản? Bấm tab <strong>Đăng ký</strong>
+      </div>
+    </form>
+
+    <form id="formRegister" onsubmit="doRegister(event)" style="display:none">
+      <div class="field">
+        <label>Tên đăng nhập</label>
+        <input type="text" id="regUser" placeholder="Chữ thường, không dấu (2-24 ký tự)" autocomplete="username" required minlength="2" maxlength="24" pattern="[a-zA-Z0-9_]+">
+        <div class="hint">Chỉ dùng chữ cái, số, dấu _. Không đổi được sau khi đăng ký.</div>
+      </div>
+      <div class="field">
+        <label>Tên hiển thị</label>
+        <input type="text" id="regDisplay" placeholder="Tên hiển thị (có thể đổi sau)" maxlength="24">
+        <div class="hint">Có thể đổi bao nhiêu lần cũng được trong phần cài đặt.</div>
+      </div>
+      <div class="field">
+        <label>Mã PIN</label>
+        <input type="password" id="regPin" placeholder="Ít nhất 4 ký tự" autocomplete="new-password" required minlength="4">
+      </div>
+      <div class="field">
+        <label>Nhập lại PIN</label>
+        <input type="password" id="regPin2" placeholder="Nhập lại PIN" autocomplete="new-password" required minlength="4">
+      </div>
+      <button type="submit" class="btn btn-primary btn-block btn-lg">Tạo tài khoản →</button>
+      <div class="hint" style="text-align:center;margin-top:14px;color:var(--muted);font-size:12px;">
+        Tài khoản mới bắt đầu với <strong style="color:var(--gold)">1000 ELO</strong>
+      </div>
+    </form>
+
+    <div id="authError" style="display:none;margin-top:14px;padding:10px;background:rgba(224,82,82,.12);border:1px solid rgba(224,82,82,.4);border-radius:8px;color:var(--red);font-size:13px;text-align:center;"></div>
+  </div>
+</div>
+
+<div class="toast-container" id="toasts"></div>
+
+<script>
+function switchTab(name) {
+  document.getElementById('tabLogin').classList.toggle('on', name === 'login');
+  document.getElementById('tabRegister').classList.toggle('on', name === 'register');
+  document.getElementById('formLogin').style.display = name === 'login' ? 'block' : 'none';
+  document.getElementById('formRegister').style.display = name === 'register' ? 'block' : 'none';
+  document.getElementById('authError').style.display = 'none';
+}
+
+function showErr(msg) {
+  const e = document.getElementById('authError');
+  e.textContent = msg;
+  e.style.display = 'block';
+}
+
+async function doLogin(ev) {
+  ev.preventDefault();
+  const username = document.getElementById('loginUser').value.trim();
+  const pin = document.getElementById('loginPin').value;
+  try {
+    const r = await fetch('/api/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, pin })
+    });
+    const data = await r.json();
+    if (data.error) return showErr(data.error);
+    localStorage.setItem('token', data.token);
+    localStorage.setItem('user', JSON.stringify(data.user));
+    location.href = '/app.html';
+  } catch (e) { showErr('Lỗi kết nối: ' + e.message); }
+}
+
+async function doRegister(ev) {
+  ev.preventDefault();
+  const username = document.getElementById('regUser').value.trim();
+  const displayName = document.getElementById('regDisplay').value.trim() || username;
+  const pin = document.getElementById('regPin').value;
+  const pin2 = document.getElementById('regPin2').value;
+  if (pin !== pin2) return showErr('PIN nhập lại không khớp');
+  if (!/^[a-zA-Z0-9_]+$/.test(username)) return showErr('Tên chỉ dùng chữ, số, dấu _');
+  try {
+    const r = await fetch('/api/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, pin, displayName })
+    });
+    const data = await r.json();
+    if (data.error) return showErr(data.error);
+    localStorage.setItem('token', data.token);
+    localStorage.setItem('user', JSON.stringify(data.user));
+    location.href = '/app.html';
+  } catch (e) { showErr('Lỗi kết nối: ' + e.message); }
+}
+
+// If already logged in, redirect
+(async () => {
+  const token = localStorage.getItem('token');
+  if (!token) return;
+  try {
+    const r = await fetch('/api/me', { headers: { 'x-token': token } });
+    if (r.ok) location.href = '/app.html';
+    else localStorage.clear();
+  } catch (e) {}
+})();
+</script>
+</body>
+</html>
