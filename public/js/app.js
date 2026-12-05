@@ -70,10 +70,12 @@ const App = {
     Sock.on('friendOnline', (d) => {
       this.onlineFriends.add(d.username);
       this.renderOnlineFriends();
+      this.loadFriends();
     });
     Sock.on('friendOffline', (d) => {
       this.onlineFriends.delete(d.username);
       this.renderOnlineFriends();
+      this.loadFriends();
     });
     Sock.on('matched', (d) => this.handleMatched(d));
     Sock.on('queueTimeout', () => this.handleQueueTimeout());
@@ -86,6 +88,8 @@ const App = {
     Sock.on('gameEnded', (d) => {
       Game.handleGameEnded(d);
       this.loadFriends();
+      this.loadRecentMatches();
+      this.refreshUser();
     });
     Sock.on('drawOffered', (d) => { if (Game.state) Game.handleDrawOffered(d); });
     Sock.on('drawDeclined', () => { if (Game.state) Game.handleDrawDeclined(); });
@@ -115,9 +119,38 @@ const App = {
     if (name === 'settings') this.renderUserUI();
   },
 
+  // ═══ HOME ═══
   async loadHome() {
     this.loadFriends();
     this.loadTop5();
+    this.loadRecentMatches();
+  },
+
+  async loadRecentMatches() {
+    try {
+      const r = await Auth.api('/api/matches/recent');
+      const matches = r.matches || [];
+      const el = document.getElementById('homeRecentMatches');
+      if (!el) return;
+      if (matches.length === 0) {
+        el.innerHTML = '<div class="text-muted" style="font-size:13px;padding:10px 0">Chưa có trận nào</div>';
+        return;
+      }
+      el.innerHTML = matches.map(m => {
+        const icon = m.youWin ? '🏆' : m.youDraw ? '🤝' : '😔';
+        const cls = m.youWin ? 'color:var(--green)' : m.youDraw ? 'color:var(--gold)' : 'color:var(--red)';
+        const sign = m.myDelta >= 0 ? '+' : '';
+        const dt = new Date(m.timestamp).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' });
+        return `<div style="display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--border)">
+          <div style="font-size:22px">${icon}</div>
+          <div style="flex:1;min-width:0">
+            <div style="font-weight:700;font-size:13px">vs ${this.esc(m.opponent)}</div>
+            <div class="text-muted" style="font-size:11px">${dt}</div>
+          </div>
+          <div style="${cls};font-weight:900;font-size:15px">${sign}${m.myDelta}</div>
+        </div>`;
+      }).join('');
+    } catch (e) { console.error('[loadRecentMatches]', e); }
   },
 
   async loadFriends() {
@@ -158,7 +191,7 @@ const App = {
     }
     cont.innerHTML = online.map(f => `
       <div class="online-friend">
-        <div class="avatar sm">${this.esc((f.displayName || f.username).slice(0,2).toUpperCase())}</div>
+        <div class="avatar sm">${this.esc((f.displayName || f.username).slice(0, 2).toUpperCase())}</div>
         <div class="online-friend-name">${this.esc(f.displayName)}</div>
         <div class="text-muted" style="font-size:11px">${f.elo} ELO</div>
         <div class="online-dot"></div>
@@ -187,6 +220,7 @@ const App = {
     } catch (e) {}
   },
 
+  // ═══ FRIENDS ═══
   switchFriendsTab(tab) {
     this.friendsTab = tab;
     document.querySelectorAll('.friends-tab').forEach(t => t.classList.toggle('on', t.dataset.tab === tab));
@@ -228,7 +262,7 @@ const App = {
 
       return `
         <div class="friend-card">
-          <div class="avatar">${this.esc((f.displayName || f.username).slice(0,2).toUpperCase())}</div>
+          <div class="avatar">${this.esc((f.displayName || f.username).slice(0, 2).toUpperCase())}</div>
           <div class="friend-info">
             <div class="friend-name">
               ${this.esc(f.displayName || f.username)}
@@ -287,8 +321,8 @@ const App = {
   },
 
   async declineFriend(username) {
-    const r = await Auth.api('/api/friends/decline', 'POST', { username });
-    if (!r.error) { this.loadFriends(); }
+    await Auth.api('/api/friends/decline', 'POST', { username });
+    this.loadFriends();
   },
 
   async removeFriend(username) {
@@ -299,6 +333,7 @@ const App = {
     });
   },
 
+  // ═══ CHALLENGE ═══
   openChallenge(username) {
     const html = `
       <div class="modal">
@@ -357,6 +392,7 @@ const App = {
     Game.start(d.roomId, d.color);
   },
 
+  // ═══ MATCHMAKING ═══
   openMatchmaking() {
     const html = `
       <div class="modal">
@@ -374,14 +410,13 @@ const App = {
       </div>`;
     this.openModal(html, true);
     this.queueStart = Date.now();
-    document.getElementById('queueTimer').textContent = '00:00';
+    const qt = document.getElementById('queueTimer');
+    if (qt) qt.textContent = '00:00';
     this.queueTimer = setInterval(() => {
       const el = document.getElementById('queueTimer');
       if (!el) { this.stopQueueTimer(); return; }
       const s = Math.floor((Date.now() - this.queueStart) / 1000);
-      const m = Math.floor(s / 60);
-      const sec = s % 60;
-      el.textContent = String(m).padStart(2, '0') + ':' + String(sec).padStart(2, '0');
+      el.textContent = String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
     }, 500);
     Sock.send('queue');
   },
@@ -410,6 +445,7 @@ const App = {
     this.closeModal();
   },
 
+  // ═══ ROOMS ═══
   openCreateRoom() {
     const html = `
       <div class="modal">
@@ -503,6 +539,7 @@ const App = {
     this.closeModal();
   },
 
+  // ═══ LEADERBOARD ═══
   async loadLeaderboard() {
     try {
       const r = await fetch('/api/leaderboard');
@@ -520,7 +557,7 @@ const App = {
           <td><div class="rank-badge ${badgeCls}">${u.rank}</div></td>
           <td>
             <div class="user-cell">
-              <div class="avatar sm">${this.esc((u.displayName || u.username).slice(0,2).toUpperCase())}</div>
+              <div class="avatar sm">${this.esc((u.displayName || u.username).slice(0, 2).toUpperCase())}</div>
               <div>
                 <div class="user-cell-name">${this.esc(u.displayName)}</div>
                 <div class="user-cell-sub">@${this.esc(u.username)}</div>
@@ -536,6 +573,7 @@ const App = {
     } catch (e) {}
   },
 
+  // ═══ SETTINGS ═══
   openRename() {
     const html = `
       <div class="modal">
@@ -599,16 +637,7 @@ const App = {
     this.closeModal();
   },
 
-  openAdmin() {
-    if (!this.user.isAdmin) return;
-    location.href = '/admin.html';
-  },
-
-  doLogout() {
-    this.confirmModal('Đăng xuất?', 'Bạn có chắc muốn đăng xuất?', () => Auth.logout());
-  },
-
-  // ═══ PRACTICE MODE ═══
+  // ═══ PRACTICE ═══
   openPractice() {
     const html = `
       <div class="modal">
@@ -620,7 +649,7 @@ const App = {
             <div class="time-opt" data-d="1">😊 Dễ</div>
             <div class="time-opt on" data-d="2">🙂 TB</div>
             <div class="time-opt" data-d="3">😐 Khó</div>
-            <div class="time-opt" data-d="4">😈 Expert</div>
+            <div class="time-opt" data-d="4">😈 Khó +</div>
           </div>
         </div>
         <div class="field">
@@ -650,14 +679,24 @@ const App = {
   startPractice() {
     const diffEl = document.querySelector('#practiceDiff .time-opt.on');
     const colorEl = document.querySelector('#practiceColor .time-opt.on');
-    let difficulty = diffEl ? parseInt(diffEl.dataset.d) : 2;
+    let difficulty = diffEl ? Math.min(parseInt(diffEl.dataset.d), 4) : 2;
     let color = colorEl ? colorEl.dataset.c : 'w';
     if (color === 'r') color = Math.random() < 0.5 ? 'w' : 'b';
     this.closeModal();
     Game.startPractice(difficulty, color);
   },
 
-  // ═══ MODAL SYSTEM ═══
+  // ═══ ADMIN ═══
+  openAdmin() {
+    if (!this.user.isAdmin) return;
+    location.href = '/admin.html';
+  },
+
+  doLogout() {
+    this.confirmModal('Đăng xuất?', 'Bạn có chắc muốn đăng xuất?', () => Auth.logout());
+  },
+
+  // ═══ MODAL ═══
   openModal(html, noClose) {
     const container = document.getElementById('modals');
     container.innerHTML = `<div class="modal-backdrop" ${noClose ? '' : 'onclick="if(event.target===this)App.closeModal()"'}>${html}</div>`;
@@ -689,6 +728,7 @@ const App = {
     };
   },
 
+  // ═══ TOAST ═══
   toast(msg, type = 'info') {
     const c = document.getElementById('toasts');
     const t = document.createElement('div');
@@ -698,6 +738,7 @@ const App = {
     setTimeout(() => { t.style.opacity = '0'; t.style.transition = 'opacity .3s'; setTimeout(() => t.remove(), 350); }, 3200);
   },
 
+  // ═══ UTIL ═══
   esc(s) {
     if (s === null || s === undefined) return '';
     return String(s).replace(/[&<>"']/g, ch => ({
