@@ -206,6 +206,27 @@ app.post('/api/admin/delete-user', auth, adminOnly, (req, res) => {
   res.json({ ok: true });
 });
 
+app.get('/api/matches/recent', auth, (req, res) => {
+  const uname = req.user.username;
+  const matches = (db.db.matches || [])
+    .filter(m => m.white === uname || m.black === uname)
+    .slice(-3)
+    .reverse()
+    .map(m => {
+      const isWhite = m.white === uname;
+      return {
+        opponent: isWhite ? m.black : m.white,
+        result: m.result,
+        myDelta: isWhite ? m.deltaW : m.deltaB,
+        myElo: isWhite ? m.whiteElo : m.blackElo,
+        timestamp: m.timestamp,
+        youWin: (isWhite && m.result === 'white') || (!isWhite && m.result === 'black'),
+        youDraw: m.result === 'draw'
+      };
+    });
+  res.json({ matches });
+});
+
 // ─── Socket.IO ───
 const onlineUsers = new Map(); // username → socketId
 const sockets = new Map();     // socketId → { username, socket }
