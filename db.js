@@ -1,75 +1,76 @@
-const fs = require('fs');
-const path = require('path');
+const { Pool } = require('pg');
 const bcrypt = require('bcryptjs');
 
-const DB_PATH = path.join(__dirname, 'data', 'db.json');
+const pool = new Pool({
+  connectionString: process.env.DATABASE_URL,
+  ssl: process.env.DATABASE_URL && !process.env.DATABASE_URL.includes('localhost')
+    ? { rejectUnauthorized: false } : false
+});
 
-const db = {
-  users: {},
-  sessions: {},
-  matches: []
-};
+const db = { users: {}, sessions: {}, matches: [] };
+let ready = false;
+let saveTimer = null;
 
-function load() {
+async function load() {
   try {
-    if (fs.existsSync(DB_PATH)) {
-      const loaded = JSON.parse(fs.readFileSync(DB_PATH, 'utf8'));
-      db.users = loaded.users || {};
-      db.sessions = loaded.sessions || {};
-      db.matches = loaded.matches || [];
-    } else {
-      fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
-      save();
+    await pool.query(`CREATE TABLE IF NOT EXISTS app_state (id INTEGER PRIMARY KEY, data JSONB NOT NULL)`);
+    const res = await pool.query('SELECT data FROM app_state WHERE id = 1');
+    if (res.rows.length > 0) {
+      const d = res.rows[0].data || {};
+      db.users = d.users || {};
+      db.sessions = d.sessions || {};
+      db.matches = d.matches || [];
     }
+    ready = true;
+    console.log('✅ DB loaded from Postgres (' + Object.keys(db.users).length + ' users)');
   } catch (e) {
-    console.error('DB load error:', e);
+    console.error('❌ DB load error:', e.message);
+    ready = true;
   }
-  // ensure admin
+
   if (!db.users['admin']) {
     db.users['admin'] = {
-      username: 'admin',
-      displayName: 'Admin',
+      username: 'admin', displayName: 'Admin',
       pin: bcrypt.hashSync('admin123', 10),
-      elo: 1000,
-      highestElo: 1000,
+      elo: 1000, highestElo: 1000,
       wins: 0, losses: 0, draws: 0, gamesPlayed: 0,
-      friends: [],
-      pendingFriends: [],
-      sentRequests: [],
-      isAdmin: true,
-      banned: false,
-      createdAt: Date.now()
+      friends: [], pendingFriends: [], sentRequests: [],
+      isAdmin: true, banned: false, createdAt: Date.now()
     };
-    save();
-    console.log('✅ Admin account created: admin / admin123');
+    await saveNow();
+    console.log('✅ Admin created: admin / admin123');
   }
 }
 
 function save() {
+  if (!ready) return;
+  if (saveTimer) return;
+  saveTimer = setTimeout(async () => {
+    saveTimer = null;
+    await saveNow();
+  }, 500);
+}
+
+async function saveNow() {
   try {
-    const tmp = DB_PATH + '.tmp';
-    fs.writeFileSync(tmp, JSON.stringify(db, null, 2));
-    fs.renameSync(tmp, DB_PATH);
+    const data = JSON.stringify(db);
+    await pool.query(
+      `INSERT INTO app_state (id, data) VALUES (1, $1) ON CONFLICT (id) DO UPDATE SET data = $1`,
+      [data]
+    );
   } catch (e) {
-    console.error('DB save error:', e);
+    console.error('DB save error:', e.message);
   }
 }
 
 function pub(u) {
   if (!u) return null;
   return {
-    username: u.username,
-    displayName: u.displayName,
-    elo: u.elo,
-    highestElo: u.highestElo,
-    wins: u.wins,
-    losses: u.losses,
-    draws: u.draws,
-    gamesPlayed: u.gamesPlayed,
-    isAdmin: u.isAdmin,
-    friends: u.friends,
-    pendingFriends: u.pendingFriends,
-    sentRequests: u.sentRequests,
+    username: u.username, displayName: u.displayName,
+    elo: u.elo, highestElo: u.highestElo,
+    wins: u.wins, losses: u.losses, draws: u.draws, gamesPlayed: u.gamesPlayed,
+    isAdmin: u.isAdmin, friends: u.friends,
+    pendingFriends: u.pendingFriends, sentRequests: u.sentRequests,
     createdAt: u.createdAt
   };
 }
@@ -84,20 +85,14 @@ function createUser(username, pin, displayName) {
   if (db.users[key]) return { error: 'Tên đã tồn tại' };
   if (key.length < 2) return { error: 'Tên quá ngắn' };
   if (key === 'admin') return { error: 'Tên đã tồn tại' };
-  if (!pin || pin.length < 4) return { error: 'Mã PIN phải ≥ 4 ký tự' };
+  if (!pin || pin.length < 4) return { error: 'PIN phải ≥ 4 ký tự' };
   const user = {
-    username: key,
-    displayName: displayName || username,
+    username: key, displayName: displayName || username,
     pin: bcrypt.hashSync(pin, 10),
-    elo: 1000,
-    highestElo: 1000,
+    elo: 1000, highestElo: 1000,
     wins: 0, losses: 0, draws: 0, gamesPlayed: 0,
-    friends: [],
-    pendingFriends: [],
-    sentRequests: [],
-    isAdmin: false,
-    banned: false,
-    createdAt: Date.now()
+    friends: [], pendingFriends: [], sentRequests: [],
+    isAdmin: false, banned: false, createdAt: Date.now()
   };
   db.users[key] = user;
   save();
@@ -123,7 +118,6 @@ function getSessionUser(token) {
   if (!token) return null;
   const s = db.sessions[token];
   if (!s) return null;
-  // expire 30 days
   if (Date.now() - s.createdAt > 30 * 24 * 3600 * 1000) {
     delete db.sessions[token];
     save();
@@ -161,10 +155,8 @@ function recordMatch(white, black, result) {
   else if (result === 'black') { w.losses++; b.wins++; }
   else { w.draws++; b.draws++; }
   db.matches.push({
-    white, black, result,
-    deltaW, deltaB,
-    whiteElo: w.elo, blackElo: b.elo,
-    timestamp: Date.now()
+    white, black, result, deltaW, deltaB,
+    whiteElo: w.elo, blackElo: b.elo, timestamp: Date.now()
   });
   if (db.matches.length > 5000) db.matches = db.matches.slice(-5000);
   save();
@@ -178,20 +170,14 @@ function getLeaderboard(limit = 100) {
     .slice(0, limit)
     .map((u, i) => ({
       rank: i + 1,
-      username: u.username,
-      displayName: u.displayName,
-      elo: u.elo,
-      highestElo: u.highestElo,
+      username: u.username, displayName: u.displayName,
+      elo: u.elo, highestElo: u.highestElo,
       gamesPlayed: u.gamesPlayed,
-      wins: u.wins,
-      losses: u.losses,
-      draws: u.draws
+      wins: u.wins, losses: u.losses, draws: u.draws
     }));
 }
 
 module.exports = {
-  load, save, db,
-  pub, getUser, createUser, verifyLogin,
-  createSession, getSessionUser, updateUser,
-  recordMatch, getLeaderboard
+  load, save, db, pub, getUser, createUser, verifyLogin,
+  createSession, getSessionUser, updateUser, recordMatch, getLeaderboard
 };
