@@ -591,6 +591,9 @@ io.on('connection', (socket) => {
 });
 
 const PORT = process.env.PORT || 3000;
-server.listen(PORT, () => {
-  console.log(`♟ Chess Master Pro running on port ${PORT}`);
-});
+(async () => {
+  await db.load();
+  server.listen(PORT, () => {
+    console.log(`♟ Chess Master Pro running on port ${PORT}`);
+  });
+})();
