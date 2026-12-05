@@ -33,7 +33,10 @@
       return !t;
     }
     function slide(dr, dc) {
-      for (let i = 1; i < 8; i++) { const tr = r + dr * i, tc = c + dc * i; if (!tryAdd(tr, tc)) break; }
+      for (let i = 1; i < 8; i++) {
+        const tr = r + dr * i, tc = c + dc * i;
+        if (!tryAdd(tr, tc)) break;
+      }
     }
     if (pt === 'p') {
       const dir = col === 'w' ? -1 : 1;
@@ -95,7 +98,8 @@
   }
 
   function isInCheck(bd, col) {
-    const kpos = findKing(bd, col); if (!kpos) return false;
+    const kpos = findKing(bd, col);
+    if (!kpos) return false;
     return isSquareAttacked(bd, kpos[0], kpos[1], oppColor(col));
   }
 
@@ -226,11 +230,14 @@
     if (m.castle) s += 50;
     return s;
   }
-  function orderMoves(bd, moves) { moves.sort((a, b) => moveScore(bd, b) - moveScore(bd, a)); return moves; }
+  function orderMoves(bd, moves) {
+    moves.sort((a, b) => moveScore(bd, b) - moveScore(bd, a));
+    return moves;
+  }
 
   function quiescence(bd, alpha, beta, isMax, enp, cW, cB, qd) {
     const stand = evaluate(bd);
-    if (qd >= 4) return stand;
+    if (qd >= 6) return stand;
     if (isMax) { if (stand >= beta) return beta; if (stand > alpha) alpha = stand; }
     else { if (stand <= alpha) return alpha; if (stand < beta) beta = stand; }
     const col = isMax ? 'w' : 'b';
@@ -293,13 +300,32 @@
 
   const OPENING_BOOK = {
     'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w': [{uci:'e2e4',w:40},{uci:'d2d4',w:35},{uci:'g1f3',w:15},{uci:'c2c4',w:10}],
-    'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b': [{uci:'e7e5',w:35},{uci:'c7c5',w:30},{uci:'e7e6',w:15},{uci:'c7c6',w:12},{uci:'g8f6',w:8}],
-    'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w': [{uci:'g1f3',w:50},{uci:'f1c4',w:20},{uci:'b1c3',w:15},{uci:'f2f4',w:10}],
+    'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b': [{uci:'e7e5',w:30},{uci:'c7c5',w:30},{uci:'e7e6',w:15},{uci:'c7c6',w:12},{uci:'g8f6',w:8},{uci:'d7d5',w:5}],
+    'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w': [{uci:'g1f3',w:50},{uci:'f1c4',w:20},{uci:'b1c3',w:15},{uci:'f2f4',w:10},{uci:'d2d4',w:5}],
     'rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b': [{uci:'b8c6',w:50},{uci:'g8f6',w:30},{uci:'d7d6',w:10}],
     'rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b': [{uci:'d7d5',w:40},{uci:'g8f6',w:35},{uci:'e7e6',w:15},{uci:'c7c5',w:10}],
-    'rnbqkbnr/ppp1pppp/8/3p4/3P4/8/PPP1PPPP/RNBQKBNR w': [{uci:'c2c4',w:50},{uci:'g1f3',w:25},{uci:'c1f4',w:10}],
-    'rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w': [{uci:'g1f3',w:60},{uci:'b1c3',w:15},{uci:'d2d4',w:15}],
-    'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w': [{uci:'f1b5',w:40},{uci:'f1c4',w:35},{uci:'d2d4',w:15}]
+    'rnbqkbnr/ppp1pppp/8/3p4/3P4/8/PPP1PPPP/RNBQKBNR w': [{uci:'c2c4',w:50},{uci:'g1f3',w:25},{uci:'c1f4',w:10},{uci:'b1c3',w:10}],
+    'rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w': [{uci:'g1f3',w:60},{uci:'b1c3',w:15},{uci:'d2d4',w:15},{uci:'c2c3',w:10}],
+    'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w': [{uci:'f1b5',w:40},{uci:'f1c4',w:35},{uci:'d2d4',w:15}],
+    'rnbqkbnr/pppp1ppp/8/4p3/2P5/8/PP1PPPPP/RNBQKBNR w': [{uci:'b1c3',w:40},{uci:'g1f3',w:30},{uci:'g2g3',w:20}],
+    'rnbqkbnr/pppp1ppp/8/4p3/2P5/5N2/PP1PPPPP/RNBQKB1R b': [{uci:'b8c6',w:50},{uci:'g8f6',w:30}],
+    'rnbqkbnr/pppp1ppp/8/4p3/2P5/2N5/PP1PPPPP/R1BQKBNR b': [{uci:'g8f6',w:50},{uci:'b8c6',w:30}],
+    'rnbqkbnr/pppp1ppp/4p3/8/4P3/8/PPPP1PPP/RNBQKBNR w': [{uci:'d2d4',w:60},{uci:'g1f3',w:20},{uci:'b1c3',w:10}],
+    'rnbqkbnr/pppp1ppp/4p3/8/3PP3/8/PPP2PPP/RNBQKBNR b': [{uci:'d7d5',w:70},{uci:'g8f6',w:20}],
+    'rnbqkbnr/ppp2ppp/4p3/3p4/3PP3/8/PPP2PPP/RNBQKBNR w': [{uci:'b1c3',w:40},{uci:'g1f3',w:30},{uci:'e4e5',w:20}],
+    'rnbqkbnr/pp1ppppp/2p5/8/4P3/8/PPPP1PPP/RNBQKBNR w': [{uci:'d2d4',w:60},{uci:'g1f3',w:20},{uci:'b1c3',w:10}],
+    'rnbqkbnr/pp1ppppp/2p5/8/3PP3/8/PPP2PPP/RNBQKBNR b': [{uci:'d7d5',w:70},{uci:'g8f6',w:15}],
+    'r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b': [{uci:'g8f6',w:50},{uci:'f8c5',w:30},{uci:'d7d6',w:10}],
+    'r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w': [{uci:'d2d3',w:50},{uci:'b1c3',w:25},{uci:'d2d4',w:15}],
+    'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/2N2N2/PPPP1PPP/R1BQKB1R b': [{uci:'g8f6',w:40},{uci:'f8c5',w:30},{uci:'d7d6',w:20}],
+    'rnbqkb1r/pppp1ppp/5n2/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w': [{uci:'f3e5',w:40},{uci:'b1c3',w:30},{uci:'d2d4',w:20}],
+    'rnbqkbnr/ppp1pppp/8/3p4/4P3/8/PPPP1PPP/RNBQKBNR w': [{uci:'e4d5',w:60},{uci:'b1c3',w:20},{uci:'d2d4',w:10}],
+    'rnbqkb1r/pppppppp/5n2/8/4P3/8/PPPP1PPP/RNBQKBNR w': [{uci:'e4e5',w:60},{uci:'b1c3',w:20},{uci:'d2d3',w:10}],
+    'rnbqkb1r/pppppppp/5n2/8/3PP3/8/PPP2PPP/RNBQKBNR b': [{uci:'g8f6',w:60},{uci:'d7d5',w:20}],
+    'rnbqkbnr/pppppppp/8/8/3PP3/8/PPP2PPP/RNBQKBNR b': [{uci:'g8f6',w:50},{uci:'e7e6',w:20},{uci:'d7d5',w:20}],
+    'rnbqkb1r/ppp1pppp/5n2/3p4/3PP3/8/PPP2PPP/RNBQKBNR w': [{uci:'b1c3',w:50},{uci:'e4e5',w:30},{uci:'f1d3',w:10}],
+    'r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w': [{uci:'d2d3',w:50},{uci:'b2b4',w:20},{uci:'d2d4',w:20}],
+    'r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/3P1N2/PPP2PPP/RNBQK2R b': [{uci:'f8c5',w:60},{uci:'g8f6',w:20},{uci:'d7d6',w:10}]
   };
 
   function simpleFEN(bd, turn) {
@@ -307,7 +333,8 @@
     for (let r = 0; r < 8; r++) {
       let e = 0;
       for (let c = 0; c < 8; c++) {
-        if (bd[r][c]) { if (e) { f += e; e = 0; } f += bd[r][c]; } else e++;
+        if (bd[r][c]) { if (e) { f += e; e = 0; } f += bd[r][c]; }
+        else e++;
       }
       if (e) f += e;
       if (r < 7) f += '/';
@@ -339,7 +366,7 @@
     return null;
   }
 
-  function getBestMove(bd, col, enp, cW, cB, maxTime = 1800, minDepth = 2, maxDepth = 5) {
+  function getBestMove(bd, col, enp, cW, cB, maxTime = 1800, minDepth = 2, maxDepth = 7) {
     const start = (typeof performance !== 'undefined' ? performance.now() : Date.now());
     const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
     const bm = bookMove(bd, col, enp, cW, cB);
