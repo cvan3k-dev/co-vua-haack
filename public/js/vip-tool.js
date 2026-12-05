@@ -119,21 +119,36 @@ const Vip = {
   },
 
   applyResult(r) {
-    if (!r || !r.move) {
-      const bm = document.getElementById('vipBestMove');
-      if (bm) bm.textContent = 'Không có nước';
-      return;
-    }
-    const m = r.move;
-    const files = 'abcdefgh', ranks = '87654321';
+  if (!r || !r.move) {
     const bm = document.getElementById('vipBestMove');
-    const ev = document.getElementById('vipEval');
-    if (bm) bm.textContent = files[m.fc] + ranks[m.fr] + ' → ' + files[m.tc] + ranks[m.tr];
-    if (ev) {
+    if (bm) bm.textContent = 'Không có nước';
+    return;
+  }
+  const m = r.move;
+  const files = 'abcdefgh', ranks = '87654321';
+  const bm = document.getElementById('vipBestMove');
+  const ev = document.getElementById('vipEval');
+  if (bm) bm.textContent = files[m.fc] + ranks[m.fr] + ' → ' + files[m.tc] + ranks[m.tr];
+
+  // ═══ NÂNG CẤP: hiện themes + tip tiếng Việt ═══
+  if (typeof ChessAdvice !== 'undefined' && Game.state) {
+    const advice = ChessAdvice.analyzePosition(Game.state, {
+      fr: m.fr, fc: m.fc, tr: m.tr, tc: m.tc,
+      castle: m.castle, enp: m.enp, promo: r.promo,
+      score: r.score
+    });
+    if (advice && ev) {
       const sc = (r.score / 100).toFixed(2);
-      ev.textContent = 'Đánh giá: ' + (parseFloat(sc) >= 0 ? '+' : '') + sc + ' (d' + (r.depth || 0) + ')';
+      const sign = parseFloat(sc) >= 0 ? '+' : '';
+      ev.innerHTML = `Đánh giá: <b style="color:#c9a3ff">${sign}${sc}</b> (d${r.depth || 0})<br>` +
+        `<span style="font-size:14px">${advice.emojiLine}</span><br>` +
+        `<span style="font-size:11px;line-height:1.4;display:block;margin-top:4px">${advice.tip}</span>`;
     }
-  },
+  } else if (ev) {
+    const sc = (r.score / 100).toFixed(2);
+    ev.textContent = 'Đánh giá: ' + (parseFloat(sc) >= 0 ? '+' : '') + sc;
+  }
+}
 
   updateOppInfo() {
     const el = document.getElementById('vipOppInfo');
