@@ -4,23 +4,39 @@ const Sock = {
   socket: null,
   handlers: {},
   isReady: false,
+  reconnectAttempts: 0,
 
   connect() {
     if (this.socket) return;
     this.socket = io({
       reconnection: true,
       reconnectionDelay: 1000,
-      reconnectionAttempts: 10
+      reconnectionDelayMax: 4000,
+      reconnectionAttempts: Infinity,
+      timeout: 20000,
+      transports: ['websocket', 'polling']
     });
 
     this.socket.on('connect', () => {
-      console.log('[Sock] connected, authenticating...');
+      console.log('[Sock] connected, id:', this.socket.id);
+      this.reconnectAttempts = 0;
       this.socket.emit('auth', { token: Auth.token });
     });
 
-    this.socket.on('disconnect', () => {
-      console.log('[Sock] disconnected');
+    this.socket.on('disconnect', (reason) => {
+      console.log('[Sock] disconnected:', reason);
       this.isReady = false;
+      this.emit('disconnected', { reason });
+    });
+
+    this.socket.on('reconnect_attempt', (n) => {
+      this.reconnectAttempts = n;
+      console.log('[Sock] reconnect attempt:', n);
+      this.emit('reconnecting', { attempt: n });
+    });
+
+    this.socket.on('connect_error', (err) => {
+      console.warn('[Sock] connect error:', err.message);
     });
 
     this.socket.on('authOk', (data) => {
@@ -42,10 +58,28 @@ const Sock = {
       'drawOffered', 'drawDeclined',
       'challengeReceived', 'challengeSent',
       'challengeAccepted', 'challengeDeclined',
+      'gameReconnect', 'opponentDisconnected', 'opponentReconnected',
       'error'
     ];
     events.forEach(ev => {
       this.socket.on(ev, (data) => this.emit(ev, data));
+    });
+
+    // Force reconnect khi tab visible (mobile browser suspend socket khi ẩn tab)
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && this.socket && !this.socket.connected) {
+        console.log('[Sock] Tab visible → forcing reconnect');
+        this.socket.connect();
+      }
+    });
+
+    // Network online/offline (WiFi ↔ 4G switch)
+    window.addEventListener('online', () => {
+      console.log('[Sock] Network online → forcing reconnect');
+      if (this.socket && !this.socket.connected) this.socket.connect();
+    });
+    window.addEventListener('offline', () => {
+      console.log('[Sock] Network offline');
     });
   },
 
@@ -61,10 +95,10 @@ const Sock = {
   },
 
   send(event, data) {
-    if (this.socket && this.socket.connected) {
+    if (this.socket && this.socket.connected && this.isReady) {
       this.socket.emit(event, data);
     } else {
-      App.toast('Mất kết nối server, đang thử lại...', 'error');
+      console.warn('[Sock] not ready, cannot send:', event);
     }
   }
 };
