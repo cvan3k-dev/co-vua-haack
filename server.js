@@ -6,8 +6,6 @@ const crypto = require('crypto');
 const db = require('./db');
 const CE = require('./public/chess-engine.js');
 
-db.load();
-
 const app = express();
 const server = http.createServer(app);
 const io = new Server(server, { cors: { origin: '*' } });
@@ -15,7 +13,7 @@ const io = new Server(server, { cors: { origin: '*' } });
 app.use(express.json({ limit: '100kb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
-// ─── REST API ───
+// ─── AUTH MIDDLEWARE ───
 function auth(req, res, next) {
   const token = req.headers['x-token'] || req.query.token;
   const user = db.getSessionUser(token);
@@ -28,6 +26,10 @@ function adminOnly(req, res, next) {
   if (!req.user.isAdmin) return res.status(403).json({ error: 'Không có quyền' });
   next();
 }
+
+// ═══════════════════════════════════════════════════════════════
+//   REST API
+// ═══════════════════════════════════════════════════════════════
 
 app.post('/api/register', (req, res) => {
   const { username, pin, displayName } = req.body || {};
@@ -61,12 +63,8 @@ app.get('/api/friends', auth, (req, res) => {
   const friends = u.friends.map(f => {
     const fu = db.getUser(f);
     return fu ? {
-      username: fu.username,
-      displayName: fu.displayName,
-      elo: fu.elo,
-      wins: fu.wins,
-      losses: fu.losses,
-      draws: fu.draws,
+      username: fu.username, displayName: fu.displayName,
+      elo: fu.elo, wins: fu.wins, losses: fu.losses, draws: fu.draws,
       gamesPlayed: fu.gamesPlayed,
       online: onlineList.includes(fu.username)
     } : null;
@@ -89,7 +87,6 @@ app.post('/api/friends/request', auth, (req, res) => {
   if (t.username === req.user.username) return res.json({ error: 'Không thể kết bạn với chính mình' });
   if (req.user.friends.includes(t.username)) return res.json({ error: 'Đã là bạn bè' });
   if (req.user.sentRequests.includes(t.username)) return res.json({ error: 'Đã gửi lời mời' });
-  // auto-accept: if target already sent us a request
   if (req.user.pendingFriends.includes(t.username)) {
     db.updateUser(req.user.username, {
       pendingFriends: req.user.pendingFriends.filter(x => x !== t.username),
@@ -100,7 +97,6 @@ app.post('/api/friends/request', auth, (req, res) => {
       sentRequests: fresh.sentRequests.filter(x => x !== req.user.username),
       friends: [...fresh.friends, req.user.username]
     });
-    // notify
     const sock = onlineUsers.get(t.username);
     if (sock) io.to(sock).emit('friendAccepted', { by: req.user.username });
     return res.json({ ok: true, autoAccepted: true });
@@ -110,8 +106,7 @@ app.post('/api/friends/request', auth, (req, res) => {
   db.save();
   const sock = onlineUsers.get(t.username);
   if (sock) io.to(sock).emit('friendRequest', {
-    from: req.user.username,
-    displayName: req.user.displayName
+    from: req.user.username, displayName: req.user.displayName
   });
   res.json({ ok: true });
 });
@@ -170,7 +165,28 @@ app.post('/api/change-pin', auth, (req, res) => {
   res.json({ ok: true });
 });
 
-// Admin
+app.get('/api/matches/recent', auth, (req, res) => {
+  const uname = req.user.username;
+  const matches = (db.db.matches || [])
+    .filter(m => m.white === uname || m.black === uname)
+    .slice(-3)
+    .reverse()
+    .map(m => {
+      const isWhite = m.white === uname;
+      return {
+        opponent: isWhite ? m.black : m.white,
+        result: m.result,
+        myDelta: isWhite ? m.deltaW : m.deltaB,
+        myElo: isWhite ? m.whiteElo : m.blackElo,
+        timestamp: m.timestamp,
+        youWin: (isWhite && m.result === 'white') || (!isWhite && m.result === 'black'),
+        youDraw: m.result === 'draw'
+      };
+    });
+  res.json({ matches });
+});
+
+// ─── ADMIN ENDPOINTS ───
 app.get('/api/admin/users', auth, adminOnly, (req, res) => {
   const users = Object.values(db.db.users).map(u => ({
     username: u.username, displayName: u.displayName,
@@ -202,39 +218,36 @@ app.post('/api/admin/delete-user', auth, adminOnly, (req, res) => {
   const u = db.getUser(username);
   if (!u || u.isAdmin) return res.json({ error: 'Không hợp lệ' });
   delete db.db.users[username.toLowerCase()];
+  const sid = onlineUsers.get(username.toLowerCase());
+  if (sid) {
+    const sock = sockets.get(sid);
+    if (sock && sock.socket) sock.socket.disconnect(true);
+    onlineUsers.delete(username.toLowerCase());
+    sockets.delete(sid);
+  }
   db.save();
   res.json({ ok: true });
 });
 
-app.get('/api/matches/recent', auth, (req, res) => {
-  const uname = req.user.username;
-  const matches = (db.db.matches || [])
-    .filter(m => m.white === uname || m.black === uname)
-    .slice(-3)
-    .reverse()
-    .map(m => {
-      const isWhite = m.white === uname;
-      return {
-        opponent: isWhite ? m.black : m.white,
-        result: m.result,
-        myDelta: isWhite ? m.deltaW : m.deltaB,
-        myElo: isWhite ? m.whiteElo : m.blackElo,
-        timestamp: m.timestamp,
-        youWin: (isWhite && m.result === 'white') || (!isWhite && m.result === 'black'),
-        youDraw: m.result === 'draw'
-      };
-    });
+app.get('/api/admin/matches', auth, adminOnly, (req, res) => {
+  const matches = (db.db.matches || []).slice().reverse().slice(0, 100);
   res.json({ matches });
 });
 
-// ─── Socket.IO ───
-const onlineUsers = new Map(); // username → socketId
-const sockets = new Map();     // socketId → { username, socket }
-const matchQueue = [];         // { username, elo, joinedAt, socketId }
-const activeRooms = new Map(); // roomId → game
-const queueCheckInterval = 2000;
+// ═══════════════════════════════════════════════════════════════
+//   SOCKET.IO STATE
+// ═══════════════════════════════════════════════════════════════
+const onlineUsers = new Map();
+const sockets = new Map();
+const matchQueue = [];
+const activeRooms = new Map();
+const disconnectedPlayers = new Map(); // username → { roomId, timeoutId, disconnectedAt }
+const GRACE_PERIOD_MS = 30000; // 30s
 const queueTimeout = 60000;
 
+// ═══════════════════════════════════════════════════════════════
+//   HELPERS
+// ═══════════════════════════════════════════════════════════════
 function makeRoomId() {
   let id;
   do { id = crypto.randomBytes(3).toString('hex').toUpperCase(); } while (activeRooms.has(id));
@@ -251,16 +264,16 @@ function newGameState(white, black, timeControl, rated) {
     castleW: { kside: true, qside: true },
     castleB: { kside: true, qside: true },
     enPassant: null,
-    white, black,
-    rated,
-    timeControl,
+    white, black, rated, timeControl,
     timeLeft: { w: timeMs, b: timeMs },
     lastMoveAt: Date.now(),
     moveHistory: [],
     gameOver: false,
     result: null,
     reason: null,
-    drawOffer: null
+    drawOffer: null,
+    paused: false,
+    pausedAt: null
   };
 }
 
@@ -291,8 +304,7 @@ function endRoom(room, result, reason) {
     eloResult = db.recordMatch(room.white, room.black, 'draw');
   }
   const payload = {
-    result,
-    reason,
+    result, reason,
     whiteElo: db.getUser(room.white)?.elo,
     blackElo: db.getUser(room.black)?.elo,
     eloResult
@@ -313,7 +325,7 @@ function checkGameOver(room) {
 }
 
 function updateTimers(room) {
-  if (!room.timeControl) return;
+  if (!room.timeControl || room.paused) return;
   const now = Date.now();
   const elapsed = now - room.lastMoveAt;
   room.timeLeft[room.turn] = Math.max(0, room.timeLeft[room.turn] - elapsed);
@@ -321,7 +333,7 @@ function updateTimers(room) {
 }
 
 function checkTimeout(room) {
-  if (!room.timeControl || room.gameOver) return false;
+  if (!room.timeControl || room.gameOver || room.paused) return false;
   const now = Date.now();
   const elapsed = now - room.lastMoveAt;
   if (room.timeLeft[room.turn] - elapsed <= 0) {
@@ -332,15 +344,17 @@ function checkTimeout(room) {
   return false;
 }
 
+// ═══════════════════════════════════════════════════════════════
+//   BACKGROUND TASKS
+// ═══════════════════════════════════════════════════════════════
 setInterval(() => {
-  // timeouts
-  for (const room of activeRooms.values()) checkTimeout(room);
-  // matchmaking
+  for (const room of activeRooms.values()) {
+    if (!room.pending) checkTimeout(room);
+  }
   tryMatchmaking();
 }, 1000);
 
 setInterval(() => {
-  // queue timeouts
   const now = Date.now();
   for (let i = matchQueue.length - 1; i >= 0; i--) {
     if (now - matchQueue[i].joinedAt > queueTimeout) {
@@ -351,6 +365,10 @@ setInterval(() => {
   }
 }, 5000);
 
+setInterval(() => {
+  if (db.save) db.save();
+}, 30000);
+
 function tryMatchmaking() {
   for (let i = 0; i < matchQueue.length; i++) {
     for (let j = i + 1; j < matchQueue.length; j++) {
@@ -360,11 +378,9 @@ function tryMatchmaking() {
         matchQueue.splice(i, 1);
         const room = newGameState(a.username, b.username, 5, true);
         activeRooms.set(room.id, room);
-        // send to both
         const sa = onlineUsers.get(a.username), sb = onlineUsers.get(b.username);
         const info = {
-          roomId: room.id,
-          timeControl: room.timeControl,
+          roomId: room.id, timeControl: room.timeControl,
           white: a.username, black: b.username
         };
         if (sa) io.to(sa).emit('matched', { ...info, color: 'w', opponent: b.username });
@@ -375,9 +391,13 @@ function tryMatchmaking() {
   }
 }
 
+// ═══════════════════════════════════════════════════════════════
+//   SOCKET HANDLERS
+// ═══════════════════════════════════════════════════════════════
 io.on('connection', (socket) => {
   socket.data.username = null;
 
+  // ═══ AUTH + RECONNECT ═══
   socket.on('auth', ({ token }) => {
     const user = db.getSessionUser(token);
     if (!user) return socket.emit('authFail');
@@ -386,7 +406,32 @@ io.on('connection', (socket) => {
     onlineUsers.set(user.username, socket.id);
     sockets.set(socket.id, { username: user.username, socket });
     socket.emit('authOk', { user: db.pub(user) });
-    // notify friends
+
+    // ═══ RECONNECT VÀO VÁN ĐANG CHƠI ═══
+    const pending = disconnectedPlayers.get(user.username);
+    if (pending) {
+      clearTimeout(pending.timeoutId);
+      disconnectedPlayers.delete(user.username);
+      const room = activeRooms.get(pending.roomId);
+      if (room && !room.gameOver) {
+        if (room.paused) {
+          const pausedMs = Date.now() - room.pausedAt;
+          room.timeLeft[room.turn] += pausedMs;
+          room.paused = false;
+          room.pausedAt = null;
+          room.lastMoveAt = Date.now();
+        }
+        const color = room.white === user.username ? 'w' : 'b';
+        socket.emit('gameReconnect', {
+          roomId: room.id, color,
+          white: room.white, black: room.black
+        });
+        broadcastRoom(room, 'opponentReconnected', { username: user.username }, user.username);
+        console.log(`[Reconnect] ${user.username} rejoined room ${room.id}`);
+      }
+    }
+
+    // Notify friends
     const u = db.getUser(user.username);
     u.friends.forEach(f => {
       const fs = onlineUsers.get(f);
@@ -394,29 +439,56 @@ io.on('connection', (socket) => {
     });
   });
 
+  // ═══ DISCONNECT + GRACE PERIOD 30s ═══
   socket.on('disconnect', () => {
     const uname = socket.data.username;
     if (!uname) return;
     onlineUsers.delete(uname);
     sockets.delete(socket.id);
-    // remove from queue
-    for (let i = matchQueue.length - 1; i >= 0; i--) if (matchQueue[i].username === uname) matchQueue.splice(i, 1);
-    // notify friends
+
+    for (let i = matchQueue.length - 1; i >= 0; i--)
+      if (matchQueue[i].username === uname) matchQueue.splice(i, 1);
+
     const u = db.getUser(uname);
     if (u) u.friends.forEach(f => {
       const fs = onlineUsers.get(f);
       if (fs) io.to(fs).emit('friendOffline', { username: uname });
     });
-    // forfeit any active room
+
+    // Grace period cho active rooms
     for (const room of activeRooms.values()) {
-      if (room.gameOver) continue;
+      if (room.gameOver || room.pending) continue;
       if (room.white === uname || room.black === uname) {
-        const winner = room.white === uname ? 'black' : 'white';
-        endRoom(room, winner, 'disconnect');
+        room.paused = true;
+        room.pausedAt = Date.now();
+
+        broadcastRoom(room, 'opponentDisconnected', {
+          username: uname,
+          graceSeconds: Math.floor(GRACE_PERIOD_MS / 1000)
+        }, uname);
+
+        const roomId = room.id;
+        const timeoutId = setTimeout(() => {
+          const stillPending = disconnectedPlayers.get(uname);
+          if (stillPending && stillPending.roomId === roomId) {
+            const r = activeRooms.get(roomId);
+            if (r && !r.gameOver) {
+              const winner = r.white === uname ? 'black' : 'white';
+              endRoom(r, winner, 'disconnect');
+              console.log(`[Grace timeout] ${uname} forfeited room ${roomId}`);
+            }
+            disconnectedPlayers.delete(uname);
+          }
+        }, GRACE_PERIOD_MS);
+
+        disconnectedPlayers.set(uname, { roomId, timeoutId, disconnectedAt: Date.now() });
+        console.log(`[Disconnect] ${uname} → grace 30s room ${roomId}`);
+        break;
       }
     }
   });
 
+  // ═══ MATCHMAKING ═══
   socket.on('queue', () => {
     const uname = socket.data.username;
     if (!uname) return;
@@ -430,16 +502,17 @@ io.on('connection', (socket) => {
 
   socket.on('cancelQueue', () => {
     const uname = socket.data.username;
-    for (let i = matchQueue.length - 1; i >= 0; i--) if (matchQueue[i].username === uname) matchQueue.splice(i, 1);
+    for (let i = matchQueue.length - 1; i >= 0; i--)
+      if (matchQueue[i].username === uname) matchQueue.splice(i, 1);
     socket.emit('queueCancelled');
   });
 
+  // ═══ ROOM CREATE/JOIN ═══
   socket.on('createRoom', ({ timeControl }) => {
     const uname = socket.data.username;
     if (!uname) return;
     const tc = [3, 5, 10, 15, null].includes(timeControl) ? timeControl : 5;
     const roomId = makeRoomId();
-    // temp room without opponent
     activeRooms.set(roomId, { pending: true, host: uname, timeControl: tc, id: roomId });
     socket.emit('roomCreated', { code: roomId, timeControl: tc });
   });
@@ -455,21 +528,18 @@ io.on('connection', (socket) => {
     activeRooms.set(room.id, realRoom);
     const hostSock = onlineUsers.get(room.host);
     if (hostSock) io.to(hostSock).emit('roomJoined', {
-      roomId: realRoom.id,
-      color: 'w',
-      opponent: uname,
+      roomId: realRoom.id, color: 'w', opponent: uname,
       timeControl: realRoom.timeControl,
       white: realRoom.white, black: realRoom.black
     });
     socket.emit('roomJoined', {
-      roomId: realRoom.id,
-      color: 'b',
-      opponent: room.host,
+      roomId: realRoom.id, color: 'b', opponent: room.host,
       timeControl: realRoom.timeControl,
       white: realRoom.white, black: realRoom.black
     });
   });
 
+  // ═══ MOVE ═══
   socket.on('move', ({ roomId, from, to, promo }) => {
     const uname = socket.data.username;
     if (!uname) return;
@@ -477,27 +547,31 @@ io.on('connection', (socket) => {
     if (!room || room.pending || room.gameOver) return;
     const playerColor = getPlayerOfRoom(room, uname);
     if (!playerColor || playerColor !== room.turn) return;
+    if (room.paused) return;
     if (checkTimeout(room)) return;
     const legal = CE.getLegalMoves(room.board, room.turn, room.enPassant, room.castleW, room.castleB);
     const mv = legal.find(m => m.fr === from.r && m.fc === from.c && m.tr === to.r && m.tc === to.c);
     if (!mv) return socket.emit('error', { message: 'Nước đi không hợp lệ' });
     updateTimers(room);
     CE.applyMoveBoard(room.board, mv, promo || 'Q');
-    // castle rights
+
     if (mv.fr === 7 && mv.fc === 4) room.castleW = { kside: false, qside: false };
     if (mv.fr === 7 && mv.fc === 7) room.castleW.kside = false;
     if (mv.fr === 7 && mv.fc === 0) room.castleW.qside = false;
     if (mv.fr === 0 && mv.fc === 4) room.castleB = { kside: false, qside: false };
     if (mv.fr === 0 && mv.fc === 7) room.castleB.kside = false;
     if (mv.fr === 0 && mv.fc === 0) room.castleB.qside = false;
-    // en passant
+
     const piece = room.board[mv.tr][mv.tc];
     if (piece && piece.toLowerCase() === 'p' && Math.abs(mv.tr - mv.fr) === 2)
       room.enPassant = { r: (mv.fr + mv.tr) / 2, c: mv.tc };
     else room.enPassant = null;
+
     room.moveHistory.push({ from: { r: mv.fr, c: mv.fc }, to: { r: mv.tr, c: mv.tc }, promo: promo || 'Q' });
     room.turn = room.turn === 'w' ? 'b' : 'w';
     room.drawOffer = null;
+
+    // Gửi cho cả 2 (bao gồm người gửi) - đã sửa bug
     broadcastRoom(room, 'moveMade', {
       from: { r: mv.fr, c: mv.fc },
       to: { r: mv.tr, c: mv.tc },
@@ -508,6 +582,7 @@ io.on('connection', (socket) => {
     checkGameOver(room);
   });
 
+  // ═══ RESIGN / DRAW ═══
   socket.on('resign', ({ roomId }) => {
     const uname = socket.data.username;
     const room = activeRooms.get(roomId);
@@ -545,6 +620,7 @@ io.on('connection', (socket) => {
     }
   });
 
+  // ═══ CHALLENGE ═══
   socket.on('challenge', ({ friend, timeControl }) => {
     const uname = socket.data.username;
     if (!uname) return;
@@ -554,9 +630,7 @@ io.on('connection', (socket) => {
     if (!fSock) return socket.emit('error', { message: 'Bạn bè không online' });
     const tc = [3, 5, 10, 15, null].includes(timeControl) ? timeControl : 5;
     io.to(fSock).emit('challengeReceived', {
-      from: uname,
-      displayName: u.displayName,
-      timeControl: tc
+      from: uname, displayName: u.displayName, timeControl: tc
     });
     socket.emit('challengeSent');
   });
@@ -587,6 +661,7 @@ io.on('connection', (socket) => {
     if (fromSock) io.to(fromSock).emit('challengeDeclined', { by: uname });
   });
 
+  // ═══ GET ROOM STATE (reconnect / restore) ═══
   socket.on('getRoomState', ({ roomId }) => {
     const uname = socket.data.username;
     const room = activeRooms.get(roomId);
@@ -606,11 +681,15 @@ io.on('connection', (socket) => {
       reason: room.reason,
       castleW: room.castleW,
       castleB: room.castleB,
-      enPassant: room.enPassant
+      enPassant: room.enPassant,
+      paused: room.paused
     });
   });
 });
 
+// ═══════════════════════════════════════════════════════════════
+//   BOOT
+// ═══════════════════════════════════════════════════════════════
 const PORT = process.env.PORT || 3000;
 (async () => {
   await db.load();
